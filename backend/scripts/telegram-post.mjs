@@ -188,23 +188,23 @@ async function render(page) {
 
 /* ---------- caption ---------- */
 
+/** Short lines that fit a phone without wrapping; numbers use no-break spaces so "12 010" never splits. */
 function caption({ banks, cbu, when }) {
   const maxBuy = Math.max(...banks.map((b) => b.buy));
   const minSell = Math.min(...banks.map((b) => b.sell));
   const names = (list) => list.map((b) => b.name).join(", ");
+  const nb = (s) => s.replace(/ /g, "\u00A0");
   const diff = cbu.diff || 0;
   return [
-    `💵 <b>Banklarda dollar kursi</b> — ${when.day}-${MONTHS[when.month - 1]}`,
+    `💵 <b>Dollar kursi</b> · ${when.day}-${MONTHS[when.month - 1]}`,
     "",
-    `🏦 Markaziy bank: <b>${money(cbu.rate)}</b> so‘m (${diff < 0 ? "−" : "+"}${money(Math.abs(diff))})`,
-    `📈 Dollar sotsangiz, eng yaxshisi: <b>${group(maxBuy)}</b> — ${esc(names(banks.filter((b) => b.buy === maxBuy)))}`,
-    `📉 Dollar olsangiz, eng arzoni: <b>${group(minSell)}</b> — ${esc(names(banks.filter((b) => b.sell === minSell)))}`,
+    `🏦 Markaziy bank: <b>${nb(money(cbu.rate))}</b> (${diff < 0 ? "−" : "+"}${nb(money(Math.abs(diff)))})`,
+    `📈 Sotsangiz: <b>${nb(group(maxBuy))}</b> — ${esc(names(banks.filter((b) => b.buy === maxBuy)))}`,
+    `📉 Olsangiz: <b>${nb(group(minSell))}</b> — ${esc(names(banks.filter((b) => b.sell === minSell)))}`,
     "",
-    `🧮 Summangizni hisoblang, yaqin filialni xaritada toping: <a href="https://${SITE}">${SITE}</a>`,
-    `📱 <a href="${esc(PLAY)}">Android ilovani yuklab oling</a>`,
-    `🤖 <a href="${BOT}">Botda eng yaxshi bankni toping</a>`,
+    `🌐 <a href="https://${SITE}">${SITE}</a> · 📱 <a href="${esc(PLAY)}">Ilova</a> · 🤖 <a href="${BOT}">Bot</a>`,
     "",
-    `#dollar_kursi${CHANNEL ? `  ${esc(CHANNEL)}` : ""}`
+    `#dollar_kursi${CHANNEL ? ` ${esc(CHANNEL)}` : ""}`
   ].join("\n");
 }
 
