@@ -16,6 +16,9 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const LOGOS = join(ROOT, "web", "public", "bank-logos");
 const API = (process.env.API_URL || "https://api.qulaykurs.uz").replace(/\/$/, "");
 const SITE = "qulaykurs.uz";
+// Caption links, shown as words, not URLs. The Play referrer marks installs that came from the channel.
+const PLAY = `https://play.google.com/store/apps/details?id=uz.qulaykurs.app&referrer=${encodeURIComponent("utm_source=telegram&utm_medium=channel_post")}`;
+const BOT = "https://t.me/qulaykursbot";
 const CHANNEL = process.env.TELEGRAM_CHANNEL_HANDLE || ""; // e.g. @qulaykurs, shown on the picture and in the caption
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
@@ -198,6 +201,8 @@ function caption({ banks, cbu, when }) {
     `📉 Dollar olsangiz, eng arzoni: <b>${group(minSell)}</b> — ${esc(names(banks.filter((b) => b.sell === minSell)))}`,
     "",
     `🧮 Summangizni hisoblang, yaqin filialni xaritada toping: <a href="https://${SITE}">${SITE}</a>`,
+    `📱 <a href="${esc(PLAY)}">Android ilovani yuklab oling</a>`,
+    `🤖 <a href="${BOT}">Botda eng yaxshi bankni toping</a>`,
     "",
     `#dollar_kursi${CHANNEL ? `  ${esc(CHANNEL)}` : ""}`
   ].join("\n");
