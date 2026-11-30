@@ -27,13 +27,19 @@ async function serve(env, request, path, missing, status = 502) {
 
 const localDate = (ms) => new Date(ms + 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
-// GitHub drops or delays many `schedule` runs, so the Worker's own cron starts the daily Telegram post instead.
+// GitHub drops or delays many `schedule` runs (on 30.11.2026 none ran between 06:00 and 14:50 Tashkent), so the
+// Worker's own crons start the data rebuilds and the daily Telegram post. Keys must match crons in wrangler.toml.
 // Needs the GH_DISPATCH_TOKEN secret: a fine-grained token for this repo with "Actions: Read and write".
 const DISPATCH = {
-  "55 2 * * *": "telegram-post.yml" // 07:55 Tashkent: the post lands around 8:00
+  "0 * * * *": ["api-data.yml", { mode: "rates" }], // rates every hour
+  "15 1,13 * * *": ["api-data.yml", { mode: "full" }], // 06:15 and 18:15 Tashkent: branches, ATMs, CBU history
+  // Banks set the day's rates when they open at 9:00. A fresh rates build at 09:15 and the post at 09:30 make the
+  // picture show today's rates, the same ones the site shows (at 07:55 it showed the night's, often the weekend's).
+  "15 4 * * *": ["api-data.yml", { mode: "rates" }],
+  "30 4 * * *": ["telegram-post.yml", {}]
 };
 
-async function dispatchWorkflow(env, workflow) {
+async function dispatchWorkflow(env, workflow, inputs) {
   if (!env.GH_DISPATCH_TOKEN) throw new Error("GH_DISPATCH_TOKEN secret is not set");
   const res = await fetch(`https://api.github.com/repos/Sadulla-Dev/BankKurslari/actions/workflows/${workflow}/dispatches`, {
     method: "POST",
@@ -44,15 +50,15 @@ async function dispatchWorkflow(env, workflow) {
       "user-agent": "qulaykurs-api-cron",
       "content-type": "application/json"
     },
-    body: JSON.stringify({ ref: "main" })
+    body: JSON.stringify({ ref: "main", inputs })
   });
   if (!res.ok) throw new Error(`dispatch ${workflow} failed: ${res.status} ${await res.text()}`);
 }
 
 export default {
   async scheduled(event, env) {
-    const workflow = DISPATCH[event.cron];
-    if (workflow) await dispatchWorkflow(env, workflow);
+    const job = DISPATCH[event.cron];
+    if (job) await dispatchWorkflow(env, ...job);
   },
 
   // Requests that reach the Worker (no static file matched) are cached at the edge for 5 minutes, so repeated

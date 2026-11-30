@@ -42,7 +42,7 @@ await call("setMyDescription", {
     "• summangiz uchun eng ko‘p so‘m beradigan yoki eng arzon sotadigan bankni topadi\n" +
     "• kurs siz kutgan darajaga yetganda xabar beradi\n" +
     "• istalgan chatda @qulaykursbot deb yozib, kursni do‘stingizga yuborasiz\n\n" +
-    "📢 Kanal @qulay_kurs: har kuni soat 8:00 da bugungi eng yaxshi kurslar\n" +
+    "📢 Kanal @qulay_kurs: har kuni soat 9:30 da bugungi eng yaxshi kurslar\n" +
     "🌐 https://qulaykurs.uz: barcha banklar, filiallar xaritasi, kurs tarixi va Android ilova\n\n" +
     "Reklama yo‘q, ro‘yxatdan o‘tish yo‘q."
 });
@@ -54,7 +54,7 @@ await call("setMyDescription", {
     "• найдёт банк, который даст больше сумов за вашу сумму или продаст дешевле\n" +
     "• сообщит, когда курс дойдёт до нужного вам значения\n" +
     "• в любом чате напишите @qulaykursbot, чтобы отправить курс другу\n\n" +
-    "📢 Канал @qulay_kurs: каждый день в 8:00 лучшие курсы на сегодня\n" +
+    "📢 Канал @qulay_kurs: каждый день в 9:30 лучшие курсы на сегодня\n" +
     "🌐 https://qulaykurs.uz: все банки, карта отделений, история курса и Android-приложение\n\n" +
     "Без рекламы и регистрации."
 });
@@ -64,7 +64,7 @@ await call("setMyDescription", {
 await call("setChatDescription", {
   chat_id: "@qulay_kurs",
   description:
-    "Qulay Kurs: banklarda dollar kursi har kuni 8:00 da bitta rasmda, qayerda sotish va olish foydali.\n\n" +
+    "Qulay Kurs: banklarda dollar kursi har kuni 9:30 da bitta rasmda, qayerda sotish va olish foydali.\n\n" +
     "🤖 Bot: @qulaykursbot, summangiz uchun eng yaxshi bank va kurs ogohlantirishi\n" +
     "🌐 Sayt: https://qulaykurs.uz, barcha banklar, xarita, Android ilova"
 });

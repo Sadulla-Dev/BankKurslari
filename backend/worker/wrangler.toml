@@ -9,8 +9,9 @@ workers_dev = true
 # Built by ../src/build.js. Every built file is public, including /_manifest.json and /_state/* that the builder
 # pulls back (that was already so before assets were served first).
 [triggers]
-# Starts .github/workflows/telegram-post.yml (see DISPATCH in worker.js). UTC.
-crons = ["55 2 * * *"]
+# Start .github/workflows/api-data.yml and telegram-post.yml (see DISPATCH in worker.js). UTC; Tashkent is +5.
+# Free plan allows 5 crons per Worker.
+crons = ["0 * * * *", "15 1,13 * * *", "15 4 * * *", "30 4 * * *"]
 
 [assets]
 directory = "public"

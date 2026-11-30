@@ -330,7 +330,7 @@ Y.uzc = uzCyrillicTexts(Y.uz);
 const Z = {
   uz: {
     promoTitle: "Ilovada va Telegram kanalda",
-    promoSub: "Android ilova: yaqin filial xaritada, marshrut va kurs ogohlantirishi. Telegram kanalda har kuni soat 8:00 da bugungi eng yaxshi kurslar.",
+    promoSub: "Android ilova: yaqin filial xaritada, marshrut va kurs ogohlantirishi. Telegram kanalda har kuni soat 9:30 da bugungi eng yaxshi kurslar.",
     play: "Android ilova", channel: "Telegram kanal",
     appTitle: "Qulay Kurs ilovasi", appSub: "Xarita, marshrut va kurs ogohlantirishi", install: "O‘rnatish", close: "Yopish",
     cities: "Shaharlar bo‘yicha dollar kursi", cityLink: (c) => `${c.name}da dollar kursi`,
@@ -343,7 +343,7 @@ const Z = {
   },
   ru: {
     promoTitle: "В приложении и в Telegram-канале",
-    promoSub: "Android-приложение: ближайшие отделения на карте, маршрут и уведомления о курсе. В Telegram-канале каждый день в 8:00 — лучшие курсы на сегодня.",
+    promoSub: "Android-приложение: ближайшие отделения на карте, маршрут и уведомления о курсе. В Telegram-канале каждый день в 9:30 — лучшие курсы на сегодня.",
     play: "Android-приложение", channel: "Telegram-канал",
     appTitle: "Приложение Qulay Kurs", appSub: "Карта, маршрут и уведомления о курсе", install: "Установить", close: "Закрыть",
     cities: "Курс доллара по городам", cityLink: (c) => `Курс доллара ${c.in}`,
@@ -356,7 +356,7 @@ const Z = {
   },
   en: {
     promoTitle: "In the app and on Telegram",
-    promoSub: "Android app: nearby branches on a map, directions and rate alerts. Our Telegram channel posts today’s best rates every day at 8:00.",
+    promoSub: "Android app: nearby branches on a map, directions and rate alerts. Our Telegram channel posts today’s best rates every day at 9:30.",
     play: "Android app", channel: "Telegram channel",
     appTitle: "Qulay Kurs app", appSub: "Map, directions and rate alerts", install: "Install", close: "Close",
     cities: "Dollar rate by city", cityLink: (c) => `Dollar rate ${c.in}`,

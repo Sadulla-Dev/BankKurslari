@@ -259,7 +259,28 @@ async function sendPhoto(images, text) {
 
 /* ---------- main ---------- */
 
-const data = await getJSON("/api/rates/usd");
+/**
+ * The 09:15 rates rebuild normally lands before this runs at 09:30. If it is late, wait for it (up to 20 minutes):
+ * rates read before 9:00 Tashkent are the night's ones, before banks set the day's. Posts anyway after the wait.
+ */
+async function freshRates() {
+  const now = new Date();
+  const opened = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 4, 5); // 09:05 Tashkent
+  const deadline = Date.now() + 20 * 60 * 1000;
+  for (;;) {
+    const data = await getJSON("/api/rates/usd");
+    const at = Date.parse(data.updatedAt || 0);
+    if (dryRun || Date.now() < opened || at >= opened) return data;
+    if (Date.now() > deadline) {
+      console.log(`rates still from ${data.updatedAt}, posting them anyway`);
+      return data;
+    }
+    console.log(`rates from ${data.updatedAt}, waiting for the morning rebuild`);
+    await new Promise((r) => setTimeout(r, 60 * 1000));
+  }
+}
+
+const data = await freshRates();
 const raw = (data.banks || []).filter((b) => b.buy > 0 && b.sell > 0);
 if (raw.length < 10) throw new Error(`only ${raw.length} banks with both rates — refusing to post a thin table`);
 const maxBuy = Math.max(...raw.map((b) => b.buy));
