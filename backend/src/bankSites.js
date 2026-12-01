@@ -10,6 +10,7 @@ import * as cheerio from "cheerio";
 import https from "node:https";
 import http from "node:http";
 import zlib from "node:zlib";
+import { AsyncLocalStorage } from "node:async_hooks";
 
 export const SITE_CURRENCIES = ["USD", "EUR", "RUB", "GBP", "KZT", "CHF", "JPY", "CNY"];
 const ISO = { 840: "USD", 978: "EUR", 643: "RUB", 826: "GBP", 398: "KZT", 756: "CHF", 392: "JPY", 156: "CNY" };
@@ -48,8 +49,28 @@ function request(url, { accept, timeout, redirects = 5 }) {
   });
 }
 
+/**
+ * Some banks refuse GitHub's servers (HTTP 403, timeouts, an "Access denied" page). A bank that fails directly is read
+ * once more through the API Worker's /_fetch route, from Cloudflare's addresses (backend/worker/worker.js). Needs
+ * FETCH_KEY (the same secret as the Worker's); without it there is no second try.
+ */
+const RELAY = (process.env.FETCH_RELAY || "https://api.qulaykurs.uz/_fetch").replace(/\/$/, "");
+const viaRelay = new AsyncLocalStorage();
+async function relayed(url, accept, timeout) {
+  const res = await fetch(`${RELAY}?url=${encodeURIComponent(url)}`, {
+    headers: { "x-fetch-key": process.env.FETCH_KEY, accept }, signal: AbortSignal.timeout(timeout + 10000)
+  });
+  const body = await res.text();
+  if (res.status !== 200) throw new Error(`HTTP ${res.status} (via Cloudflare)`);
+  return body;
+}
+
 async function get(url, { json = false, timeout = 20000 } = {}) {
   const accept = json ? "application/json, text/plain, */*" : "text/html,application/xhtml+xml,*/*;q=0.8";
+  if (viaRelay.getStore()) {
+    const text = await relayed(url, accept, timeout);
+    return json ? JSON.parse(text) : text;
+  }
   let text;
   try {
     text = await request(url, { accept, timeout });
@@ -286,13 +307,21 @@ export async function fetchBankSites({ cbu }) {
   const sources = [...JSON_SOURCES, ...HTML_SOURCES];
   const banks = [];
   const errors = [];
+  const run = async (job) => {
+    const rates = await job();
+    if (!rates.USD) throw new Error("no USD rate found");
+    return rates;
+  };
   await pool(jobs.map((job, k) => [job, sources[k]]), 6, async ([job, s]) => {
     try {
-      const rates = await job();
-      if (!rates.USD) throw new Error("no USD rate found");
-      banks.push({ bank: s.bank, sourceUrl: s.url, rates });
+      banks.push({ bank: s.bank, sourceUrl: s.url, rates: await run(job) });
     } catch (error) {
-      errors.push({ bank: s.bank, error: error.message });
+      if (!process.env.FETCH_KEY) return errors.push({ bank: s.bank, error: error.message });
+      try {
+        banks.push({ bank: s.bank, sourceUrl: s.url, rates: await viaRelay.run(true, () => run(job)), relayed: true });
+      } catch (again) {
+        errors.push({ bank: s.bank, error: `${error.message}; via Cloudflare: ${again.message}` });
+      }
     }
   });
   return { banks, errors };

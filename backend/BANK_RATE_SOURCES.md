@@ -1,6 +1,6 @@
 # Bank kurslari: banklarning o‘z saytlari (bank.uz uchun zaxira)
 
-Asosiy manba bank.uz, har soatda o‘qiladi. Bu hujjat bank.uz ishlamay qolsa yoki bizni bloklasa, kurslarni banklarning o‘z saytlaridan olish uchun. Zaxira rejimida saytlar kuniga 4 marta o‘qiladi: Toshkent vaqti bilan 1:00, 8:00, 13:00 va 20:00.
+Asosiy manba bank.uz, har soatda o‘qiladi. Bu hujjat bank.uz ishlamay qolsa yoki bizni bloklasa, kurslarni banklarning o‘z saytlaridan olish uchun. Zaxira rejimida saytlar kuniga 4 marta o‘qiladi: Toshkent vaqti bilan 1:00, 9:00, 13:00 va 20:00.
 
 Tekshiruv sanasi: **21–22.11.2026**, 29 bank (bank.uz ro‘yxatidagi hammasi). **29 tasining hammasidan kursni brauzersiz, oddiy so‘rov bilan olish mumkin.**
 
@@ -74,8 +74,9 @@ Universal, Hayot va boshqa ba’zi banklar valyutani ISO raqamli kod bilan berad
 
 ## Zaxira yig‘uvchi (qurilgan, `src/bankSites.js`)
 
-- **Qachon ishlaydi:** bank.uz USD kursini bermasa — ishlamasa, bloklasa yoki banklar soni avvalgisining yarmidan kamayib ketsa. Shunda build (`src/build.js`) 29 ta bank saytini o‘qiydi, faqat Toshkent vaqti bilan 1:00, 8:00, 13:00, 20:00 da. Oradagi soatlarda oxirgi fayl qoladi. bank.uz tiklanishi bilan kurslar yana bank.uz’dan olinadi.
-- **Kunlik tekshiruv:** bank.uz ishlab turganda ham sutkada bir marta 29 ta sayt o‘qiladi va USD kursi bank.uz bilan solishtiriladi. O‘qilmagan yoki farq qilgan bank haqida egasiga Telegram’da xabar boradi (`src/alerts.js`), shuning uchun buzilgan manba zaxira kerak bo‘lishidan oldin topiladi.
+- **Qachon ishlaydi:** bank.uz USD kursini bermasa — ishlamasa, bloklasa yoki banklar soni avvalgisining yarmidan kamayib ketsa. Shunda build (`src/build.js`) 29 ta bank saytini o‘qiydi, faqat Toshkent vaqti bilan 1:00, 9:00, 13:00, 20:00 da (9:00, chunki banklar kunlik kursni shu paytda qo‘yadi va 9:30 dagi Telegram post shu kursni ko‘rsatadi). Oradagi soatlarda oxirgi fayl qoladi. bank.uz tiklanishi bilan kurslar yana bank.uz’dan olinadi.
+- **Kunlik tekshiruv:** bank.uz ishlab turganda ham sutkada bir marta 29 ta sayt o‘qiladi va USD kursi bank.uz bilan solishtiriladi. O‘qilmagan yoki farq qilgan bank haqida egasiga Telegram’da xabar boradi (`src/alerts.js`), lekin faqat muammo ikki tekshiruvda ketma-ket chiqsa: bir martalik timeout yoki ikki manba kursni har xil vaqtda yangilagani xabar bermaydi. Shuning uchun buzilgan manba zaxira kerak bo‘lishidan oldin topiladi.
+- **Cloudflare orqali qayta urinish:** ba’zi banklar GitHub serverlarini bloklaydi (Anorbank, Kapitalbank — HTTP 403; Asia Alliance, Apex — timeout). To‘g‘ridan-to‘g‘ri o‘qilmagan sayt API Worker’ning `/_fetch` yo‘li orqali, Cloudflare manzillaridan yana bir marta o‘qiladi (`FETCH_KEY` secret: GitHub’da va Worker’da bir xil). Asakabank bunda ham o‘qilmaydi: uning serveri Cloudflare qabul qilmaydigan sarlavha yuboradi.
 - **Tezligi:** 29 bank, 6 tadan parallel, taxminan 5 soniya.
 - **Natija (22.11.2026):** 28/29 bank o‘qildi, USD hammasida bank.uz bilan aniq mos keldi; jami 126 ta valyuta qiymati mos, farq yo‘q. RUB/JPY kabi ikkinchi darajali valyutalar ba’zi HTML sahifalarda topilmaydi.
 - **Kapitalbank:** Cloudflare 403 qaytaradi (sinovlar ko‘p bo‘lgan kompyuterdan; GitHub serverida tekshirish kerak).

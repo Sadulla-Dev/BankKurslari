@@ -106,7 +106,7 @@ for (const cur of [...api.SUPPORTED, ...api.EXTRA_RATES]) {
 
 // When bank.uz gives no usable dollar rates, read the 29 banks' sites instead, but only at these Tashkent hours (light
 // on the banks). In between, the last fallback files stay. A late or skipped run catches up on the next one.
-const SITE_HOURS = [1, 8, 13, 20];
+const SITE_HOURS = [1, 9, 13, 20]; // 9: banks set the day's rates at 9:00; the 09:15 build reads them for the 09:30 Telegram post
 function lastSiteSlot(nowMs = Date.now()) {
   const local = new Date(nowMs + 5 * 3600 * 1000);
   for (let daysBack = 0; daysBack < 2; daysBack++) {
@@ -167,9 +167,12 @@ await step("bank sites check", async () => {
       const off = (x, y) => x != null && y != null && Math.abs(x - y) > 0.5;
       if (off(mine.buy, r.buy) || off(mine.sell, r.sell)) problems[b.bank] = `saytdagi USD ${mine.buy}/${mine.sell}, bank.uz'da ${r.buy}/${r.sell}`;
     }
-    check = { at: Date.now(), ok: banks.length - Object.keys(problems).filter((k) => banks.some((b) => b.bank === k)).length, problems };
+    // Alert only on what the previous check saw too: a single timeout, or bank.uz and a bank's site updating at
+    // different moments, clears by itself. `seen` keeps this check's raw list for the next one.
+    const confirmed = Object.fromEntries(Object.entries(problems).filter(([bank]) => check.seen?.[bank] || check.problems?.[bank]));
+    check = { at: Date.now(), ok: banks.length - Object.keys(problems).filter((k) => banks.some((b) => b.bank === k)).length, problems: confirmed, seen: problems };
     await writeFile(checkPath, JSON.stringify(check));
-    console.log(`bank sites check: ${banks.length}/${BANK_SITE_COUNT} read, ${Object.keys(problems).length} problem(s)`);
+    console.log(`bank sites check: ${banks.length}/${BANK_SITE_COUNT} read, ${Object.keys(problems).length} problem(s), ${Object.keys(confirmed).length} seen twice`);
   }
   // Told once when it starts and once when it is fixed: a bank that blocks our servers stays blocked for a long time.
   for (const [bank, text] of Object.entries(check.problems || {})) alerts.add(`site:${bank}`, `Zaxira manba, ${bank}: ${text}`, { remind: false });

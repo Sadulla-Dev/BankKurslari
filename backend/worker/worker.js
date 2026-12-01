@@ -64,6 +64,7 @@ export default {
   // Requests that reach the Worker (no static file matched) are cached at the edge for 5 minutes, so repeated
   // bank-history / gold-history / branches calls skip the JSON parsing. Data is rebuilt hourly at most.
   async fetch(request, env, ctx) {
+    if (new URL(request.url).pathname === "/_fetch") return relay(request, env);
     if (request.method !== "GET") return handle(request, env);
     const cache = caches.default;
     const hit = await cache.match(request);
@@ -76,6 +77,26 @@ export default {
     return out;
   }
 };
+
+// Some banks refuse GitHub's servers (HTTP 403, timeouts, "Access denied"), so the builder (src/bankSites.js) asks
+// again through here, from Cloudflare's addresses. Only for the builder: needs the FETCH_KEY secret, only https
+// pages on .uz hosts, never cached.
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+async function relay(request, env) {
+  if (!env.FETCH_KEY || request.headers.get("x-fetch-key") !== env.FETCH_KEY) return json({ error: "forbidden" }, 403);
+  let target;
+  try { target = new URL(new URL(request.url).searchParams.get("url")); } catch { return json({ error: "bad_url" }, 400); }
+  if (target.protocol !== "https:" || !/(^|\.)[a-z0-9-]+\.uz$/i.test(target.hostname)) return json({ error: "host_not_allowed" }, 400);
+  try {
+    const res = await fetch(target, {
+      headers: { "user-agent": UA, accept: request.headers.get("accept") || "*/*", "accept-language": "uz,ru;q=0.9,en;q=0.8" },
+      redirect: "follow", signal: AbortSignal.timeout(25000)
+    });
+    return new Response(res.body, { status: res.status, headers: { "content-type": res.headers.get("content-type") || "text/plain", "cache-control": "no-store" } });
+  } catch (e) {
+    return json({ error: "upstream", detail: String(e.message || e) }, 502);
+  }
+}
 
 async function handle(request, env) {
   if (request.method === "OPTIONS") return new Response(null, { headers: { ...CORS, "access-control-allow-methods": "GET" } });

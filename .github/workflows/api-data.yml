@@ -44,6 +44,8 @@ jobs:
           # Data problems (a bank stops publishing, bank.uz blocks us, stale rates) go to the owner on Telegram.
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_OWNER_CHAT_ID: ${{ secrets.TELEGRAM_OWNER_CHAT_ID }}
+          # Banks that refuse GitHub's servers are read again through the API Worker (same secret set there).
+          FETCH_KEY: ${{ secrets.FETCH_KEY }}
           MODE: ${{ github.event_name == 'push' && 'full' || inputs.mode || 'rates' }}
         run: node src/build.js "$MODE"
       - name: Deploy
