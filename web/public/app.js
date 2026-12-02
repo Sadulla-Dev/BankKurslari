@@ -1206,6 +1206,39 @@ function onClusterTap(cl, bestRate) {
   closeClusterPopup();
   map.flyTo({ center: cam.center, zoom: Math.min(cam.zoom, maxZ), duration: 600 });
 }
+const MAX_MAP_PINS = 150;
+/** One pill marker. Its group (`_cl`) is set by each render, so a kept pin always opens what it shows now. */
+function makePin(map, bank, b, n, cls, t, onTop) {
+  // MapLibre positions the marker element with its own transform, so the styled pill lives inside a bare wrapper.
+  const el = document.createElement("div");
+  el.className = "pin-wrap";
+  el.innerHTML = `<button type="button"></button>`;
+  const m = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([b.lng, b.lat]);
+  fillPin(m, bank, n, cls, t);
+  let markerPointerOpenedAt = 0;
+  el.firstChild.addEventListener("pointerup", (e) => {
+    if (e.button !== 0) return;
+    markerPointerOpenedAt = performance.now();
+    e.stopPropagation();
+    onClusterTap(m._cl, m._best);
+  });
+  el.firstChild.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (performance.now() - markerPointerOpenedAt < 500) return;
+    onClusterTap(m._cl, m._best);
+  });
+  m.addTo(map);
+  if (onTop) el.style.zIndex = 3;
+  return m;
+}
+/** The pill's face: bank, rate and, for a group, how many branches it holds. */
+function fillPin(m, bank, n, cls, t) {
+  const btn = m.getElement().firstChild;
+  btn.className = cls + (n > 1 ? " multi" : "");
+  btn.title = n > 1 ? `${bank.bank} · ${t.branchesHere(n)}` : bank.bank;
+  btn.innerHTML = `<span>${esc(shortName(bank.bank))}</span><b>${rateFmt(bank.rate)}</b>${n > 1 ? `<i class="cnt">${n > 99 ? "99+" : n}</i>` : ""}`;
+  m._n = n;
+}
 /** Pins (every branch in view, grouped where they would overlap, best rate on top) and the side list. */
 function renderMap() {
   const map = S.map;
@@ -1231,45 +1264,44 @@ function renderMap() {
       if (cands.length >= MAX_MAP_CANDS) break bankLoop;
     }
   }
-  S.markers.forEach((m) => m.remove());
-  S.markers = [];
   // `list` is already best-rate first; the highlighted bank is lifted ahead so its pill leads its group.
   cands.sort((a, b) => (b.bank.bank === S.hl) - (a.bank.bank === S.hl));
   const clusters = clusterBranches(map, cands);
+  // Pins are DOM elements that MapLibre moves on every frame of a zoom or pan, so their number is what a phone
+  // feels. Cap them by the map's area (about one pill per 110x60 px), and keep every pin that did not change:
+  // a render after a small pan or zoom then touches a handful of elements instead of rebuilding them all.
+  const box = map.getContainer().getBoundingClientRect();
+  const cap = Math.max(24, Math.min(MAX_MAP_PINS, Math.round((box.width * box.height) / (110 * 60))));
+  const prev = S.pinByKey || new Map();
+  const next = new Map();
   for (const cl of clusters) {
-    if (S.markers.length >= 150) break;
+    if (next.size >= cap) break;
     const { bank, b } = cl.members[0];
     const n = cl.members.length;
-    const label = shortName(bank.bank);
-    // MapLibre positions the marker element with its own transform, so the styled pill lives inside a bare wrapper.
-    const el = document.createElement("div");
-    el.className = "pin-wrap";
     const hl = cl.members.some((m) => m.bank.bank === S.hl);
-    const cls = "pill" + (bank.rate === bestRate ? " best" : "") + (hl ? " hl" : "") + (n > 1 ? " multi" : "");
-    const title = n > 1 ? `${bank.bank} · ${t.branchesHere(n)}` : bank.bank;
-    el.innerHTML = `<button type="button" class="${cls}" title="${esc(title)}"><span>${esc(label)}</span><b>${rateFmt(bank.rate)}</b>${n > 1 ? `<i class="cnt">${n > 99 ? "99+" : n}</i>` : ""}</button>`;
-    let markerPointerOpenedAt = 0;
-    el.firstChild.addEventListener("pointerup", (e) => {
-      if (e.button !== 0) return;
-      markerPointerOpenedAt = performance.now();
-      e.stopPropagation();
-      onClusterTap(cl, bestRate);
-    });
-    el.firstChild.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (performance.now() - markerPointerOpenedAt < 500) return;
-      onClusterTap(cl, bestRate);
-    });
-    const m = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([b.lng, b.lat]).addTo(map);
-    if (bank.rate === bestRate || hl) m.getElement().style.zIndex = 3;
-    S.markers.push(m);
+    const cls = "pill" + (bank.rate === bestRate ? " best" : "") + (hl ? " hl" : "");
+    // The group size is not part of the key: a zoom that changes it rewrites the pill in place.
+    const key = `${bank.bank}|${b.lat},${b.lng}|${cls}|${bank.rate}|${S.lang}`;
+    if (next.has(key)) continue;
+    let m = prev.get(key);
+    if (m) { prev.delete(key); if (m._n !== n) fillPin(m, bank, n, cls, t); }
+    else m = makePin(map, bank, b, n, cls, t, bank.rate === bestRate || hl);
+    m._cl = cl;
+    m._best = bestRate;
+    next.set(key, m);
   }
+  prev.forEach((m) => m.remove());
+  S.pinByKey = next;
+  S.markers = [...next.values()];
 
   // Side list: every bank with its branch nearest to you (or to the map centre).
   const best = list[0];
   const only = S.wkOnly ? wkOpen : null;
   $("mapWeekend").hidden = !S.branches;
-  $("sideList").innerHTML = list.filter((bank) => !only || nearestBranch(bank, ref, only)).map((bank) => {
+  // The list only changes with its inputs; without a location the reference is the map centre, so a pan of a
+  // few hundred metres does not rebuild it.
+  const listKey = [S.cur, S.mode, S.lang, S.only, S.wkOnly, !!S.wk, S.branches?.length, !!S.user, S.amount, list.map((x) => x.bank + x.rate).join(), ref[0].toFixed(S.user ? 4 : 2), ref[1].toFixed(S.user ? 4 : 2)].join("|");
+  if (listKey !== S.sideListKey) $("sideList").innerHTML = list.filter((bank) => !only || nearestBranch(bank, ref, only)).map((bank) => {
     const nb = nearestBranch(bank, ref, only);
     const diff = Math.abs(bank.rate - best.rate);
     const isBest = diff < 0.005;
@@ -1280,6 +1312,7 @@ function renderMap() {
       <span class="r"><b>${rateFmt(bank.rate)}</b><small class="${isBest ? "best" : ""}">${isBest ? t.best : (S.mode === "sell" ? t.less : t.more)(rateFmt(diff))}</small></span>
     </button>`;
   }).join("");
+  S.sideListKey = listKey;
 
   const chip = $("mapOnly");
   chip.hidden = !S.only;

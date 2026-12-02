@@ -155,9 +155,11 @@ fun MapScreen(
         value = withContext(Dispatchers.Default) { mapBuildPins(ranked, branches, userLocation, best) }
     }
     // One pin per spot: ATMs a few metres apart (one building) share it and open as a list.
-    val atmSpotList = remember(atms) { atmSpots(atms) }
-    val atmPins = remember(atmSpotList, userLocation) {
-        atmSpotList.mapIndexed { i, spot -> atmPin("a$i", spot, userLocation) }
+    // Ten thousand ATMs: grouped and turned into pins off the main thread, like the branches above.
+    val atmPins by produceState(emptyList<MapPin>(), atms, userLocation) {
+        value = withContext(Dispatchers.Default) {
+            atmSpots(atms).mapIndexed { i, spot -> atmPin("a$i", spot, userLocation) }
+        }
     }
     LaunchedEffect(ranked) {
         val sel = bankSel

@@ -26,7 +26,11 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.sample
+import kotlinx.coroutines.flow.debounce
+import kotlin.math.PI
+import kotlin.math.ln
+import kotlin.math.pow
+import kotlin.math.sin
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import org.maplibre.compose.camera.CameraAnimation
@@ -186,13 +190,13 @@ actual fun BankMapView(
         onController(LibreController(mapState, scope, context))
     }
 
-    // Markers are rebuilt only when the camera settles; while it moves they ride along via placedAt.
+    // Markers are rebuilt only when the camera settles; while it moves they ride along via placedAt. Rebuilding
+    // during a pinch (every few frames) is what froze zooming on phones.
     var settled by remember { mutableStateOf<Viewport?>(null) }
     LaunchedEffect(mapState) {
-        // Follow the camera while it moves (throttled), so pins appear as they scroll in rather than all at once at rest.
         snapshotFlow { mapState.viewport }
             .filterNotNull()
-            .sample(180)
+            .debounce(150)
             .collect { settled = it }
     }
     var viewSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
@@ -205,19 +209,25 @@ actual fun BankMapView(
             mapState.animateCamera(mapState.cameraPosition.toCameraUpdate(), CameraAnimation.Ease(1.milliseconds))
         }
     }
-    val specs = remember(settled, otherPins, selectedId, labelMode, sell, best, viewSize) {
-        val vp = settled ?: return@remember emptyList()
-        val sw = vp.visibleBounds.southwest
-        val ne = vp.visibleBounds.northeast
-        // Grown by half a viewport each way: pins just off screen are already decided, so scrolling reveals no surprises.
-        val padLat = (ne.latitude - sw.latitude) * 0.5
-        val padLng = (ne.longitude - sw.longitude) * 0.5
-        val inView = otherPins.filter {
-            it.lat in (sw.latitude - padLat)..(ne.latitude + padLat) && it.lng in (sw.longitude - padLng)..(ne.longitude + padLng)
-        }
-        buildMarkerSpecs(inView, selectedId, labelMode, sell, best, vp.cameraPosition.zoom, density, viewSize.width.toFloat(), viewSize.height.toFloat()) { lat, lng ->
-            val o = mapState.screenLocationFromPosition(Position(lng, lat))
-            if (o == null) -1e6f to -1e6f else o.x.value * density to o.y.value * density
+    // Off the main thread: only the pins near the viewport, placed with plain Web Mercator maths (the map neither
+    // rotates nor tilts), so no call into the map per pin. The last result stays on screen while the next is built.
+    val specs by produceState(emptyList<MarkerSpec>(), settled, otherPins, selectedId, labelMode, sell, best, viewSize) {
+        val vp = settled ?: return@produceState
+        val w = viewSize.width.toFloat()
+        val h = viewSize.height.toFloat()
+        if (w <= 0f || h <= 0f) return@produceState
+        value = withContext(Dispatchers.Default) {
+            val sw = vp.visibleBounds.southwest
+            val ne = vp.visibleBounds.northeast
+            // Grown by half a viewport each way: pins just off screen are already decided, so scrolling reveals no surprises.
+            val padLat = (ne.latitude - sw.latitude) * 0.5
+            val padLng = (ne.longitude - sw.longitude) * 0.5
+            val inView = otherPins.filter {
+                it.lat in (sw.latitude - padLat)..(ne.latitude + padLat) && it.lng in (sw.longitude - padLng)..(ne.longitude + padLng)
+            }
+            val cam = vp.cameraPosition
+            val project = mercatorProjector(cam.target.latitude, cam.target.longitude, cam.zoom, density, w, h)
+            buildMarkerSpecs(inView, selectedId, labelMode, sell, best, cam.zoom, density, w, h, project)
         }
     }
 
@@ -385,4 +395,22 @@ private fun AtmLayers(
         textAllowOverlap = const(true),
         textIgnorePlacement = const(true)
     )
+}
+
+/**
+ * Coordinate -> screen px for a north-up, untilted camera: MapLibre's world is 512 dp wide at zoom 0 and the
+ * camera target sits in the middle of the view.
+ */
+internal fun mercatorProjector(
+    centerLat: Double, centerLng: Double, zoom: Double, density: Float, viewW: Float, viewH: Float
+): (Double, Double) -> Pair<Float, Float> {
+    val world = 512.0 * 2.0.pow(zoom) * density
+    fun mx(lng: Double) = (lng + 180.0) / 360.0
+    fun my(lat: Double): Double {
+        val s = sin(lat.coerceIn(-85.0511, 85.0511) * PI / 180.0)
+        return 0.5 - ln((1 + s) / (1 - s)) / (4 * PI)
+    }
+    val cx = mx(centerLng)
+    val cy = my(centerLat)
+    return { lat, lng -> ((mx(lng) - cx) * world + viewW / 2).toFloat() to ((my(lat) - cy) * world + viewH / 2).toFloat() }
 }
