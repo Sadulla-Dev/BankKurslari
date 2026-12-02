@@ -6,9 +6,10 @@
 // (unknown, not "no"). A failing importer is skipped, never fatal.
 
 import * as cheerio from "cheerio";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 // Some banks refuse GitHub's servers (Kapitalbank answers 403): those pages are read again through the API Worker's
@@ -218,6 +219,18 @@ export function kapitalbankAtms(html) {
     });
 }
 
+// Last good Kapitalbank list, committed in the repo. Cloudflare blocks CI runners, so the live read can fail there;
+// the snapshot keeps the bank on the map. Refresh it locally with: npm run refresh:official-atms -- --only=Kapitalbank
+const KAPITAL_SNAPSHOT = join(dirname(fileURLToPath(import.meta.url)), "..", "data", "kapitalbank-atms.json");
+function kapitalbankSnapshot() {
+  try {
+    const { atms } = JSON.parse(readFileSync(KAPITAL_SNAPSHOT, "utf8"));
+    return atms?.length ? atms : null;
+  } catch {
+    return null;
+  }
+}
+
 const importers = {
   async Kapitalbank() {
     const url = "https://kapitalbank.uz/uz/branches";
@@ -228,6 +241,8 @@ const importers = {
       try {
         return kapitalbankAtms(await getWithBrowser(url));
       } catch (browserError) {
+        const snapshot = kapitalbankSnapshot();
+        if (snapshot) return snapshot;
         throw new Error(`${error.message}; browser: ${browserError.message}`);
       }
     }
