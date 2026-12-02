@@ -294,7 +294,7 @@ fun TarixScreen(
             onDismiss = { showAdd = false },
             onSave = { a ->
                 Alerts.add(a)
-                Usage.track("alert_add")
+                Usage.track("alert_add", mapOf("currency" to currency.code))
                 alerts = Alerts.load()
                 PlatformHooks.onAlertsChanged()
                 showAdd = false

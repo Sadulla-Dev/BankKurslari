@@ -59,7 +59,6 @@ object ShareCards {
     var pending by mutableStateOf<ShareCardData?>(null)
 
     fun share(data: ShareCardData) {
-        Usage.track("share")
         pending = data
     }
 }

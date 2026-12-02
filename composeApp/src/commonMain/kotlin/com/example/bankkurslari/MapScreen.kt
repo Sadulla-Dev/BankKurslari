@@ -513,6 +513,8 @@ fun MapScreen(
             onToggleFavorite = { onToggleFavorite(rb.rate.bank) },
             onDismiss = { sheetBank = null; selectedId = null },
             best = ranked.firstOrNull(),
+            source = "map",
+            rank = ranked.indexOfFirst { it.rate.bank == rb.rate.bank } + 1,
             // The tapped pin's own weekend hours (the pin knows the branch's bank as /api/branches names it).
             weekend = allPins.firstOrNull { it.id == selectedId }?.let { weekend?.atKey(it.bankKey, it.lat, it.lng) }
         )
@@ -731,7 +733,7 @@ private fun MapInfoSheet(pin: MapPin, weekend: WeekendOpen?, onDismiss: () -> Un
                     modifier = Modifier.weight(1f)
                 )
                 pin.phone?.let { phone ->
-                    VsSecondaryButton(Icons.Outlined.Call, tr("Qoʻngʻiroq: $phone", "Позвонить: $phone", "Call $phone"), { Usage.track("call"); dialPhone(phone) })
+                    VsSecondaryButton(Icons.Outlined.Call, tr("Qoʻngʻiroq: $phone", "Позвонить: $phone", "Call $phone"), { Usage.track("call", mapOf("bank" to pin.title, "source" to "map")); dialPhone(phone) })
                 }
             }
         }

@@ -497,8 +497,16 @@ fun KursScreen(
     // A few seconds after the amount settles (each keystroke restarts this), the rating ask may come: see ReviewPrompt.
     LaunchedEffect(amountText) {
         if (amountText != startAmount && hasAmount) {
-            Usage.track("amount")
-            delay(4_000)
+            // PostHog gets the settled amount only: waits out the typing so "1", "10", "100" is one event, not three.
+            delay(1_500)
+            val top = rankBanks(payload.banks, direction, amount, null, emptyList()).firstOrNull()
+            Usage.track("amount", buildMap {
+                put("amount", amount.toLong())
+                put("currency", currency.code)
+                put("direction", if (sell) "sell" else "buy")
+                top?.let { put("amount_uzs", it.total); put("best_bank", it.rate.bank) }
+            })
+            delay(2_500)
             ReviewPrompt.onUseful()
         }
     }
@@ -750,7 +758,7 @@ fun KursScreen(
                                                     }
                                                 },
                                                 trailingIcon = { if (c == currency) Icon(Icons.Outlined.Check, null, tint = VsEmerald, modifier = Modifier.size(20.dp)) },
-                                                onClick = { ccyMenu = false; onCurrency(c) }
+                                                onClick = { ccyMenu = false; if (c != currency) Usage.capture("currency_select", mapOf("currency" to c.code, "from" to currency.code)); onCurrency(c) }
                                             )
                                             Currency.MAIN.forEach { CcyItem(it) }
                                             // Other currencies banks buy and sell for cash, most banks first.
@@ -955,7 +963,9 @@ fun KursScreen(
             onToggleFavorite = { onToggleFavorite(sheetItem.rate.bank) },
             best = best,
             onShowOnMap = { sheetBank = null; onShowOnMap() },
-            onDismiss = { sheetBank = null }
+            onDismiss = { sheetBank = null },
+            source = "kurs",
+            rank = ranked.indexOf(sheetItem) + 1
         )
     }
 }

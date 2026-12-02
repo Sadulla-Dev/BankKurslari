@@ -46,8 +46,11 @@ expect val usagePlatform: String
 /** Debug builds do not count as usage. */
 expect fun isDebugBuild(): Boolean
 
-/** Sends one product-analytics event (PostHog on Android; nothing on iOS yet). No-op until analytics is set up. */
-expect fun analyticsCapture(event: String)
+/**
+ * Sends one product-analytics event (PostHog on Android; nothing on iOS yet). No-op until analytics is set up.
+ * [props]: event properties (bank name, currency, amount...), never anything that identifies the person.
+ */
+expect fun analyticsCapture(event: String, props: Map<String, Any> = emptyMap())
 
 /** Opens a URL / mailto: link. Returns false if nothing could handle it. */
 expect fun openUri(uri: String): Boolean

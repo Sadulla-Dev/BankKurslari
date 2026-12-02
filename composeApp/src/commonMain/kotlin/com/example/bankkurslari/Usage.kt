@@ -16,7 +16,8 @@ import kotlin.time.Clock
  * Fire and forget: a failed send is dropped.
  *
  * Every [track] call also goes to PostHog ([analyticsCapture]), without the once-per-session cut, so PostHog counts
- * each use. App opens reach PostHog as its own "Application Opened" lifecycle event.
+ * each use, with [track]'s properties (bank, currency, amount...), which the daily counter never gets.
+ * App opens reach PostHog as its own "Application Opened" lifecycle event.
  */
 object Usage {
     private const val URL = "https://bot.qulaykurs.uz/e"
@@ -36,11 +37,14 @@ object Usage {
         send("open")
     }
 
-    fun track(event: String) {
-        analyticsCapture(event)
+    fun track(event: String, props: Map<String, Any> = emptyMap()) {
+        analyticsCapture(event, props)
         val first = lock.withLock { sent.add(event) }
         if (first) send(event)
     }
+
+    /** PostHog only, for events the daily counter does not need (currency or direction switches). */
+    fun capture(event: String, props: Map<String, Any> = emptyMap()) = analyticsCapture(event, props)
 
     private fun send(event: String) {
         if (isDebugBuild()) return

@@ -253,7 +253,7 @@ fun CurrencyTrackerApp(
                             atms = atms,
                             atmsLoading = atmsLoading,
                             favorites = favorites,
-                            onToggleFavorite = { favorites = RateService.toggleFavorite(it) },
+                            onToggleFavorite = { favorites = RateService.toggleFavorite(it); Usage.capture("favorite", mapOf("bank" to it, "on" to (it in favorites))) },
                             amountText = amountText,
                             direction = direction,
                             userLocation = userLocation,
@@ -283,7 +283,7 @@ fun CurrencyTrackerApp(
                             offline = offline,
                             loading = loading,
                             favorites = favorites,
-                            onToggleFavorite = { favorites = RateService.toggleFavorite(it) },
+                            onToggleFavorite = { favorites = RateService.toggleFavorite(it); Usage.capture("favorite", mapOf("bank" to it, "on" to (it in favorites))) },
                             amountText = amountText,
                             onAmount = {
                                 amountText = it.filter(Char::isDigit).take(9)
@@ -291,6 +291,7 @@ fun CurrencyTrackerApp(
                             },
                             direction = direction,
                             onDirection = {
+                                if (it != direction) Usage.capture("direction_select", mapOf("direction" to if (it == ConvertMode.BUY_USD) "buy" else "sell"))
                                 direction = it
                                 appStore().putString("direction", if (it == ConvertMode.BUY_USD) "buy" else "sell")
                             },

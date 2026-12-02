@@ -189,8 +189,8 @@ fun initAnalytics(apiKey: String, host: String) {
         .onSuccess { analyticsOn = true }
 }
 
-actual fun analyticsCapture(event: String) {
-    if (analyticsOn) runCatching { com.posthog.PostHog.capture(event) }
+actual fun analyticsCapture(event: String, props: Map<String, Any>) {
+    if (analyticsOn) runCatching { com.posthog.PostHog.capture(event, properties = props.ifEmpty { null }) }
 }
 
 actual fun openUri(uri: String): Boolean {

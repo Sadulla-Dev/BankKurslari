@@ -82,7 +82,11 @@ fun BankSheet(
     best: RankedBank? = null,
     onShowOnMap: (() -> Unit)? = null,
     /** This branch's hours this weekend, from its bank's list (map pins with the weekend filter's data). */
-    weekend: WeekendOpen? = null
+    weekend: WeekendOpen? = null,
+    /** Where it was opened from, for analytics: "kurs" or "map". */
+    source: String = "kurs",
+    /** Place in the ranking (1 = best rate), 0 when unknown. */
+    rank: Int = 0
 ) {
     val route = LocalRoute.current
     val ru = kursIsRu()
@@ -95,7 +99,17 @@ fun BankSheet(
     val prev = rememberBankYesterday(item, currency)
     var locationOn by remember { mutableStateOf(hasLocationPermission()) }
     val requestLocation = rememberLocationPermissionRequest { granted -> locationOn = granted }
-    LaunchedEffect(Unit) { Usage.track("bank_sheet") }
+    // Which bank's rate people look at: bank, currency, direction, amount, its rank, and from which screen.
+    val bankProps = buildMap<String, Any> {
+        put("bank", item.rate.bank)
+        put("currency", currency.code)
+        put("direction", if (sell) "sell" else "buy")
+        put("source", source)
+        put("is_best", best != null && best.rate.bank == item.rate.bank)
+        if (rank > 0) put("rank", rank)
+        if (amount > 0) { put("amount", amount.toLong()); put("amount_uzs", item.total) }
+    }
+    LaunchedEffect(Unit) { Usage.track("bank_sheet", bankProps) }
     var reporting by remember { mutableStateOf(false) }
     val shareCard = shareCardFor(item, currency, amount, sell, updatedAt, best != null && best.rate.bank == item.rate.bank)
 
@@ -233,9 +247,9 @@ fun BankSheet(
                     icon = Icons.Outlined.Directions
                 )
                 item.phone?.let { phone ->
-                    VsSecondaryButton(Icons.Outlined.Call, tr("Qoʻngʻiroq: $phone", "Позвонить: $phone", "Call $phone"), { Usage.track("call"); dialPhone(phone) })
+                    VsSecondaryButton(Icons.Outlined.Call, tr("Qoʻngʻiroq: $phone", "Позвонить: $phone", "Call $phone"), { Usage.track("call", mapOf("bank" to item.rate.bank, "source" to source)); dialPhone(phone) })
                 }
-                VsSecondaryButton(Icons.Outlined.Share, tr("Ulashish", "Поделиться", "Share"), { ShareCards.share(shareCard) })
+                VsSecondaryButton(Icons.Outlined.Share, tr("Ulashish", "Поделиться", "Share"), { Usage.track("share", bankProps); ShareCards.share(shareCard) })
             }
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
