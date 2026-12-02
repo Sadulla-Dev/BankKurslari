@@ -38,6 +38,9 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
+      # Kapitalbank blocks plain HTTP (Cloudflare 403); src/officialAtms.js reads it through a local Chromium.
+      - name: Chromium for Kapitalbank
+        run: npx playwright-core install --with-deps chromium
       - name: Build
         env:
           STATE_URL: https://api.qulaykurs.uz
