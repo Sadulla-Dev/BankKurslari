@@ -24,7 +24,27 @@ data class CbuRate(val rate: Double, val diff: Double, val date: String)
 
 data class RatesPayload(val cbu: CbuRate, val banks: List<BankRate>, val updatedAt: String?)
 
-data class Atm(val bank: String, val name: String, val lat: Double, val lng: Double)
+/**
+ * One ATM pin (backend/src/atmMerge.js). Most come from the bank's own list; [approx] ones from the old bank.uz scrape,
+ * whose position or address may be a nearby branch instead. [count] = how many of this bank's ATMs stand here.
+ * [cards] lists payment systems (UZCARD, HUMO, VISA, MASTERCARD, UNIONPAY, MIR); empty when the bank does not say.
+ */
+data class Atm(
+    val bank: String,
+    val name: String,
+    val lat: Double,
+    val lng: Double,
+    val address: String? = null,
+    val landmark: String? = null,
+    val hours: String? = null,
+    val h24: Boolean = false,
+    val cards: List<String> = emptyList(),
+    val cashIn: Boolean = false,
+    val usd: Boolean = false,
+    val fx: Boolean = false,
+    val count: Int = 1,
+    val approx: Boolean = false
+)
 
 data class OsmBranch(val bank: String, val name: String, val address: String?, val hours: String?, val lat: Double, val lng: Double, val phone: String? = null)
 

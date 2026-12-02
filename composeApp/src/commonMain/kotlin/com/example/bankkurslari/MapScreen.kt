@@ -11,6 +11,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -153,11 +154,10 @@ fun MapScreen(
     val allPins by produceState(emptyList<MapPin>(), ranked, branches, userLocation, best) {
         value = withContext(Dispatchers.Default) { mapBuildPins(ranked, branches, userLocation, best) }
     }
-    val atmPins = remember(atms, userLocation) {
-        atms.mapIndexed { i, a ->
-            MapPin("a$i", MapPinKind.ATM, a.lat, a.lng, a.name.ifBlank { a.bank }, null, null, null, bankKey(a.bank),
-                userLocation?.let { distanceMeters(it.first, it.second, a.lat, a.lng) / 1000.0 }, null, false, false)
-        }
+    // One pin per spot: ATMs a few metres apart (one building) share it and open as a list.
+    val atmSpotList = remember(atms) { atmSpots(atms) }
+    val atmPins = remember(atmSpotList, userLocation) {
+        atmSpotList.mapIndexed { i, spot -> atmPin("a$i", spot, userLocation) }
     }
     LaunchedEffect(ranked) {
         val sel = bankSel
@@ -184,7 +184,13 @@ fun MapScreen(
                     MapPinKind.ATM -> {}
                 }
             }
-            if (atmOn && !bestOnly && wk == null) atmPins.forEach { if (bankSel == null || it.bankKey == bankSel) add(it) }
+            if (atmOn && !bestOnly && wk == null) atmPins.forEach { p ->
+                when {
+                    bankSel == null -> add(p)
+                    // A shared spot with the chosen bank shows only that bank's ATMs.
+                    p.atms.any { bankKey(it.bank) == bankSel } -> add(if (p.atms.all { bankKey(it.bank) == bankSel }) p else atmPin(p.id, p.atms.filter { bankKey(it.bank) == bankSel }, userLocation))
+                }
+            }
         }
     }
     val listItems = remember(ranked, openNow, bestOnly, bankSel, best, wk) {
@@ -198,7 +204,15 @@ fun MapScreen(
 
     val onPinTap: (MapPin) -> Unit = { p ->
         selectedId = p.id
-        if (p.kind == MapPinKind.PRICED && p.rb != null) { sheetBank = p.rb; infoPin = null } else { infoPin = p; sheetBank = null }
+        when {
+            p.kind == MapPinKind.PRICED && p.rb != null -> { sheetBank = p.rb; infoPin = null }
+            // Several ATMs at one spot: list them (each opens its own sheet).
+            p.kind == MapPinKind.ATM && p.atms.size > 1 -> {
+                groupPins = p.atms.mapIndexed { j, a -> atmPin("${p.id}.$j", listOf(a), userLocation) }
+                sheetBank = null; infoPin = null
+            }
+            else -> { infoPin = p; sheetBank = null }
+        }
         map?.animateTo(p.lat, p.lng)
     }
 
@@ -667,9 +681,11 @@ private fun MapGroupSheet(pins: List<MapPin>, weekend: WeekendIndex?, onPick: (M
         containerColor = VsCard,
         shape = VsShape.Tray
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+            val allAtm = pins.all { it.kind == MapPinKind.ATM }
             Text(
-                pick(LocalLang.current, "Bu joyda ${pins.size} ta bank", "Здесь ${pins.size} банка", "${pins.size} banks here"),
+                if (allAtm) pins.sumOf { it.atmTotal }.let { n -> pick(LocalLang.current, "Bu yerda $n ta bankomat", "Здесь банкоматов: $n", "$n ATMs here") }
+                else pick(LocalLang.current, "Bu joyda ${pins.size} ta bank", "Здесь ${pins.size} банка", "${pins.size} banks here"),
                 style = VsType.Title, color = VsInk
             )
             Spacer(Modifier.height(4.dp))
@@ -686,7 +702,11 @@ private fun MapGroupSheet(pins: List<MapPin>, weekend: WeekendIndex?, onPick: (M
                         weekend?.atKey(p.bankKey, p.lat, p.lng)?.let { Text(weekendOpenText(it, LocalLang.current), style = VsType.Meta, color = VsEmerald, maxLines = 1) }
                     }
                     Text(
-                        p.rb?.let { kRateFmt(it.perUnit, ru) } ?: if (p.kind == MapPinKind.ATM) tr("Bankomat", "Банкомат", "ATM") else "—",
+                        p.rb?.let { kRateFmt(it.perUnit, ru) } ?: when {
+                            p.kind != MapPinKind.ATM -> "—"
+                            p.atmTotal > 1 -> pick(LocalLang.current, "${p.atmTotal} ta", "${p.atmTotal} шт.", "${p.atmTotal} ATMs")
+                            else -> tr("Bankomat", "Банкомат", "ATM")
+                        },
                         style = VsType.BodyMedium, color = VsInk, maxLines = 1
                     )
                 }
@@ -716,13 +736,34 @@ private fun MapInfoSheet(pin: MapPin, weekend: WeekendOpen?, onDismiss: () -> Un
                 Text(pin.title, style = VsType.Title, color = VsInk, modifier = Modifier.weight(1f))
                 VsIconButton(Icons.Outlined.Flag, tr("Xato haqida xabar berish", "Сообщить об ошибке", "Report a problem"), { reporting = true }, tint = VsInkSoft)
             }
+            val atm = pin.atm
             Text(
-                if (pin.kind == MapPinKind.ATM) tr("Bankomat", "Банкомат", "ATMs") else tr("Kurs maʼlumoti yoʻq", "Нет данных о курсе", "No rate data"),
+                when {
+                    atm != null && atm.count > 1 -> pick(LocalLang.current, "${atm.count} ta bankomat", "Банкоматов: ${atm.count}", "${atm.count} ATMs")
+                    pin.kind == MapPinKind.ATM -> tr("Bankomat", "Банкомат", "ATM")
+                    else -> tr("Kurs maʼlumoti yoʻq", "Нет данных о курсе", "No rate data")
+                } + (atm?.name?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
                 style = VsType.Meta, color = VsInkSoft
             )
             pin.address?.let { Text(it, style = VsType.Meta, color = VsInkSoft) }
+            atm?.landmark?.takeIf { it != pin.address }?.let { Text(tr("Moʻljal: ", "Ориентир: ", "Landmark: ") + it, style = VsType.Meta, color = VsInkSoft) }
             dist?.let { Text(it, style = VsType.Meta, color = VsInkSoft) }
-            pin.hours?.let { Text(it, style = VsType.Meta, color = VsInkSoft) }
+            if (atm?.h24 == true) Text(tr("24 soat ishlaydi", "Круглосуточно", "Open 24/7"), style = VsType.Meta, color = VsEmerald)
+            else pin.hours?.let { Text(it, style = VsType.Meta, color = VsInkSoft) }
+            atm?.let { a ->
+                val lang = LocalLang.current
+                val features = buildList {
+                    a.cards.forEach { add(atmCardName(it)) }
+                    if (a.cashIn) add(pick(lang, "pul qoʻyish", "приём наличных", "cash in"))
+                    if (a.usd) add(pick(lang, "dollar beradi", "выдаёт доллары", "dispenses USD"))
+                    if (a.fx) add(pick(lang, "valyuta ayirboshlash", "обмен валюты", "currency exchange"))
+                }
+                if (features.isNotEmpty()) Text(features.joinToString(" · "), style = VsType.Meta, color = VsInk)
+                if (a.approx) Text(
+                    pick(lang, "Joylashuv taxminiy: bank aniq manzilni eʼlon qilmagan", "Местоположение примерное: банк не публикует точный адрес", "Approximate location: the bank does not publish the exact address"),
+                    style = VsType.Meta, color = VsInkSoft
+                )
+            }
             weekend?.let { Text(weekendOpenText(it, LocalLang.current), style = VsType.Meta, color = VsEmerald) }
             pin.phone?.let { PhoneLines(it) }
             Spacer(Modifier.height(8.dp))
@@ -741,3 +782,14 @@ private fun MapInfoSheet(pin: MapPin, weekend: WeekendOpen?, onDismiss: () -> Un
     if (reporting) ReportSheet(ReportPlace(pin.title, pin.address, pin.phone, pin.lat, pin.lng)) { reporting = false }
 }
 
+
+/** The map pin of one ATM spot ([atmSpots]); a spot's pin sits on its first ATM. */
+private fun atmPin(id: String, spot: List<Atm>, user: Pair<Double, Double>?): MapPin {
+    val a = spot.first()
+    val oneBank = spot.all { it.bank == a.bank }
+    return MapPin(
+        id, MapPinKind.ATM, a.lat, a.lng, a.bank, a.address, a.hours.takeIf { spot.size == 1 }, null,
+        bankKey(a.bank).takeIf { oneBank } ?: "",
+        user?.let { distanceMeters(it.first, it.second, a.lat, a.lng) / 1000.0 }, null, false, false, atms = spot
+    )
+}

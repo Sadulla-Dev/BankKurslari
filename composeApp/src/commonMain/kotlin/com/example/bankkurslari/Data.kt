@@ -125,8 +125,18 @@ fun parseAtms(body: String): List<Atm> =
         val lng = item.dbl("lng") ?: return@mapNotNull null
         Atm(
             bank = item.str("bank")?.ifEmpty { null } ?: "Bankomat",
-            name = item.str("name")?.ifEmpty { null } ?: "Bankomat",
-            lat = lat, lng = lng
+            name = item.str("name")?.ifEmpty { null } ?: "",
+            lat = lat, lng = lng,
+            address = item.str("address")?.ifBlank { null },
+            landmark = item.str("landmark")?.ifBlank { null },
+            hours = item.str("hours")?.ifBlank { null },
+            h24 = item.bool("h24") == true,
+            cards = item.arr("cards")?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList(),
+            cashIn = item.bool("cashIn") == true,
+            usd = item.bool("usd") == true,
+            fx = item.bool("fx") == true,
+            count = item.int("n") ?: 1,
+            approx = item.bool("approx") == true
         )
     }
 

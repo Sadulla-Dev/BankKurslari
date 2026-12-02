@@ -36,8 +36,12 @@ import com.example.bankkurslari.ui.theme.VsInkSoft
 import com.example.bankkurslari.ui.theme.VsLine
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.ln
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -69,8 +73,56 @@ class MapPin(
     val rawKm: Double?,        // true distance from the user (only used for camera decisions, never displayed)
     val rb: RankedBank?,
     val good: Boolean,
-    val closed: Boolean
-)
+    val closed: Boolean,
+    /**
+     * ATMs: every ATM at this spot ([atmSpots]: one building, a few metres apart), for the info sheet or, with
+     * several, the list to pick one from.
+     */
+    val atms: List<Atm> = emptyList()
+) {
+    val atm: Atm? get() = atms.firstOrNull()
+    /** How many ATMs stand here: a list entry may itself count several of one bank ([Atm.count]). */
+    val atmTotal: Int get() = atms.sumOf { it.count }
+}
+
+/**
+ * ATMs grouped into spots: those within [radiusM] of a spot's first ATM join it, so a mall or a bank office with
+ * several ATMs (often of different banks) is one pin with a count instead of a stack of pins on one point that no
+ * zoom can separate. Hash grid, O(n). The order of [atms] decides which one anchors a spot.
+ */
+fun atmSpots(atms: List<Atm>, radiusM: Double = 25.0): List<List<Atm>> {
+    val cellLat = radiusM / 111_000.0
+    class Spot(val lat: Double, val lng: Double, val atms: MutableList<Atm>)
+    val grid = HashMap<Long, MutableList<Spot>>()
+    val spots = ArrayList<Spot>()
+    fun key(x: Long, y: Long) = (x shl 32) or (y and 0xffffffffL)
+    atms.forEach { a ->
+        val cellLng = cellLat / cos(toRadians(a.lat)).coerceAtLeast(0.2)
+        val cx = floor(a.lng / cellLng).toLong()
+        val cy = floor(a.lat / cellLat).toLong()
+        var hit: Spot? = null
+        loop@ for (dx in -1L..1L) for (dy in -1L..1L) {
+            grid[key(cx + dx, cy + dy)]?.forEach { sp ->
+                if (distanceMeters(sp.lat, sp.lng, a.lat, a.lng) <= radiusM) { hit = sp; break@loop }
+            }
+        }
+        val spot = hit
+        if (spot != null) spot.atms += a
+        else Spot(a.lat, a.lng, mutableListOf(a)).also { spots += it; grid.getOrPut(key(cx, cy)) { ArrayList(1) } += it }
+    }
+    return spots.map { it.atms }
+}
+
+/** "UZCARD" -> "Uzcard": the names as the card systems write them. */
+fun atmCardName(code: String): String = when (code) {
+    "UZCARD" -> "Uzcard"
+    "HUMO" -> "Humo"
+    "VISA" -> "Visa"
+    "MASTERCARD" -> "Mastercard"
+    "UNIONPAY" -> "UnionPay"
+    "MIR" -> "Mir"
+    else -> code
+}
 
 class MapCity(val uz: String, val ru: String, val lat: Double, val lng: Double)
 
@@ -209,12 +261,14 @@ class MarkerSpec(
     val tip: Boolean = false,
     val closed: Boolean = false,
     val pin: MapPin? = null,
-    val cluster: List<MapPin>? = null
+    val cluster: List<MapPin>? = null,
+    /** ATMs: how many stand behind this marker (spot or cluster); shown inside the ring when above one. */
+    val count: Int = 0
 ) {
     val anchorBottom: Boolean get() = tip
     /** Pins hidden behind this one (cluster badge), 0 for a single pin. */
     val more: Int get() = (cluster?.size ?: 1) - 1
-    val imageKey: String get() = "$kind|$text|$sub|$style|$selected|$tip|$closed|$more"
+    val imageKey: String get() = "$kind|$text|$sub|$style|$selected|$tip|$closed|$more|$count"
 }
 
 private fun styleOf(p: MapPin) = if (p.closed) MapPinStyle.CLOSED else if (p.good) MapPinStyle.GOOD else MapPinStyle.NEUTRAL
@@ -229,7 +283,7 @@ private fun pinSpec(p: MapPin, selected: Boolean, labelMode: MapLabel): MarkerSp
         }
     }
     MapPinKind.DOT -> MarkerSpec(MarkerKind.DOT, p.lat, p.lng, closed = p.closed, pin = p)
-    MapPinKind.ATM -> MarkerSpec(MarkerKind.ATM, p.lat, p.lng, pin = p)
+    MapPinKind.ATM -> MarkerSpec(MarkerKind.ATM, p.lat, p.lng, selected = selected, pin = p, count = p.atmTotal)
 }
 
 /**
@@ -258,10 +312,11 @@ fun buildMarkerSpecs(
     project: (Double, Double) -> Pair<Float, Float>
 ): List<MarkerSpec> {
     val out = ArrayList<MarkerSpec>()
-    val extras = inView.filter { it.kind != MapPinKind.PRICED && it.id != selectedId }
-    // Rate-less branches only when zoomed in close; ATMs (opt-in chip) from city zoom.
-    extras.filter { if (it.kind == MapPinKind.ATM) zoom >= 12.0 else zoom >= 15.0 }.take(300)
+    // Rate-less branches only when zoomed in close.
+    if (zoom >= 15.0) inView.asSequence().filter { it.kind == MapPinKind.DOT && it.id != selectedId }.take(150)
         .forEach { out += pinSpec(it, false, labelMode) }
+    // ATMs (opt-in chip) from city zoom, clustered: thousands of them used to become hundreds of map overlays.
+    if (zoom >= 12.0) out += atmMarkers(inView.filter { it.kind == MapPinKind.ATM }, selectedId, zoom)
 
     // Label footprint incl. tip and cluster badge, plus air between labels. Steps with whole zoom levels only.
     val scale = when { zoom < 12.0 -> 1.5f; zoom < 13.0 -> 1.25f; else -> 1f }
@@ -315,6 +370,44 @@ fun buildMarkerSpecs(
 }
 
 private const val MAX_LABELS = 80
+private const val MAX_ATM_MARKERS = 120
+
+private fun round6(v: Double): Double = kotlin.math.round(v * 1e6) / 1e6
+
+/**
+ * ATMs bucketed on a fixed grid in Web Mercator world space (cells of about 56 dp at the current whole zoom level).
+ * The grid is tied to the world, not the screen, so panning never reshuffles clusters; it is O(n), so thousands of
+ * ATMs cost nothing per frame. A cell with one ATM is a plain ring; more become one ring with a count, at their mean.
+ * The selected ATM always stands on its own.
+ */
+private fun atmMarkers(atms: List<MapPin>, selectedId: String?, zoom: Double): List<MarkerSpec> {
+    if (atms.isEmpty()) return emptyList()
+    val world = 512.0 * 2.0.pow(floor(zoom))
+    val cell = 56.0
+    val cells = LinkedHashMap<Long, MutableList<MapPin>>()
+    var selected: MapPin? = null
+    atms.forEach { p ->
+        if (p.id == selectedId) { selected = p; return@forEach }
+        val x = (p.lng + 180.0) / 360.0 * world
+        val s = sin(toRadians(p.lat.coerceIn(-85.0, 85.0)))
+        val y = (0.5 - ln((1 + s) / (1 - s)) / (4 * PI)) * world
+        val key = (floor(x / cell).toLong() shl 32) or (floor(y / cell).toLong() and 0xffffffffL)
+        cells.getOrPut(key) { ArrayList(2) }.add(p)
+    }
+    val out = ArrayList<MarkerSpec>(minOf(cells.size, MAX_ATM_MARKERS) + 1)
+    // Biggest clusters first when capping, so the dense areas stay represented.
+    // Ties broken by cell, so which ones stay never depends on the input order.
+    val groups = if (cells.size <= MAX_ATM_MARKERS) cells.values
+    else cells.entries.sortedWith(compareByDescending<Map.Entry<Long, MutableList<MapPin>>> { it.value.size }.thenBy { it.key })
+        .take(MAX_ATM_MARKERS).map { it.value }
+    groups.forEach { g ->
+        out += if (g.size == 1) pinSpec(g[0], false, MapLabel.BOTH)
+        // Mean rounded to ~0.1 m: the same marker (and overlay key) whatever order the pins came in.
+        else MarkerSpec(MarkerKind.ATM, round6(g.sumOf { it.lat } / g.size), round6(g.sumOf { it.lng } / g.size), cluster = g, count = g.sumOf { it.atmTotal })
+    }
+    selected?.let { out += pinSpec(it, true, MapLabel.BOTH) }
+    return out
+}
 private const val MAX_GROUPING_CANDIDATES = 500
 
 /**
@@ -378,7 +471,7 @@ class PinRenderer(
         val img = when (spec.kind) {
             MarkerKind.PILL -> pill(spec)
             MarkerKind.DOT -> dot(atm = false, closed = spec.closed)
-            MarkerKind.ATM -> dot(atm = true, closed = false)
+            MarkerKind.ATM -> if (spec.count > 1) atmCluster(spec.count, spec.selected) else dot(atm = true, closed = false, selected = spec.selected)
         }
         cache[spec.imageKey] = img
         return img
@@ -484,19 +577,37 @@ class PinRenderer(
         }
     }
 
-    /** Small neutral marker: filled dot = branch without a rate, ring = ATM. */
-    private fun dot(atm: Boolean, closed: Boolean): ImageBitmap {
+    /** Small neutral marker: filled dot = branch without a rate, ring = ATM (ink ring when selected). */
+    private fun dot(atm: Boolean, closed: Boolean, selected: Boolean = false): ImageBitmap {
         val d = density.density
-        val size = pad(16 * d).toInt()
+        val size = pad((if (selected) 22 else 16) * d).toInt()
         return draw(size, size) {
             val cx = Offset(size / 2f, size / 2f)
             if (atm) {
-                drawCircle(c.bg, 6 * d, cx)
-                drawCircle(c.inkSoft, 6 * d, cx, style = Stroke(2 * d))
+                val r = (if (selected) 8 else 6) * d
+                drawCircle(c.bg, r, cx)
+                drawCircle(if (selected) c.ink else c.inkSoft, r, cx, style = Stroke((if (selected) 3 else 2) * d))
             } else {
                 drawCircle(c.bg, 6.5f * d, cx)
                 drawCircle(if (closed) c.line else c.inkSoft, 5 * d, cx)
             }
+        }
+    }
+
+    /** Several ATMs in one grid cell: a ring like a single ATM, grown to hold their count. */
+    private fun atmCluster(n: Int, selected: Boolean = false): ImageBitmap {
+        val d = density.density
+        val text = measurer.measure(
+            if (n > 999) "999+" else n.toString(),
+            TextStyle(fontFamily = fonts.body, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.ink)
+        )
+        val diameter = max(26 * d, text.size.width + 12 * d)
+        val size = pad(diameter + 2 * d).toInt()
+        return draw(size, size) {
+            val cx = Offset(size / 2f, size / 2f)
+            drawCircle(c.bg, diameter / 2f, cx)
+            drawCircle(if (selected) c.ink else c.inkSoft, diameter / 2f - 1 * d, cx, style = Stroke((if (selected) 3 else 2) * d))
+            drawText(text, topLeft = Offset(cx.x - text.size.width / 2f, cx.y - text.size.height / 2f))
         }
     }
 

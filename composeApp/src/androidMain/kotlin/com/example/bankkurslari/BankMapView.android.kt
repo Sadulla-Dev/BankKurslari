@@ -46,6 +46,32 @@ import org.maplibre.compose.util.DpPadding
 import org.maplibre.spatialk.geojson.BoundingBox
 import org.maplibre.spatialk.geojson.Position
 import kotlin.time.Duration.Companion.milliseconds
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import org.maplibre.compose.expressions.dsl.asNumber
+import org.maplibre.compose.expressions.dsl.const
+import org.maplibre.compose.expressions.dsl.convertToString
+import org.maplibre.compose.expressions.dsl.feature
+import org.maplibre.compose.expressions.dsl.format
+import org.maplibre.compose.expressions.dsl.gt
+import org.maplibre.compose.expressions.dsl.plus
+import org.maplibre.compose.expressions.dsl.span
+import org.maplibre.compose.expressions.dsl.step
+import org.maplibre.compose.expressions.value.FloatValue
+import org.maplibre.compose.layers.CircleLayer
+import org.maplibre.compose.layers.SymbolLayer
+import org.maplibre.compose.sources.GeoJsonData
+import org.maplibre.compose.sources.GeoJsonOptions
+import org.maplibre.compose.sources.rememberGeoJsonSource
+import org.maplibre.spatialk.geojson.Point
+import androidx.compose.ui.unit.sp
+import com.example.bankkurslari.ui.theme.VsCard
+import com.example.bankkurslari.ui.theme.VsInk
+import com.example.bankkurslari.ui.theme.VsInkSoft
 
 // OpenFreeMap vector styles (positron = quiet grey basemap so pins carry the data): free, no API key, OSM data (attribution shown by the map).
 private const val STYLE_LIGHT = "https://tiles.openfreemap.org/styles/positron"
@@ -121,10 +147,39 @@ actual fun BankMapView(
     val tapGroup by rememberUpdatedState(onGroupTap)
     val scope = rememberCoroutineScope()
 
+    // ATMs are drawn by the map itself (a clustered GeoJSON source), not as Compose overlays: thousands of them stay
+    // in step with the map while it moves, with no rebuilds, pop-in or flicker. Other pins stay overlays.
+    val atmPins = remember(pins) { pins.filter { it.kind == MapPinKind.ATM } }
+    val otherPins = remember(pins) { pins.filter { it.kind != MapPinKind.ATM } }
+    val atmData by produceState<GeoJsonData>(GeoJsonData.JsonString(EMPTY_FC), atmPins) {
+        value = withContext(Dispatchers.Default) { GeoJsonData.JsonString(atmGeoJson(atmPins)) }
+    }
+    val currentAtmPins by rememberUpdatedState(atmPins)
+    val ringFill = VsCard
+    val ringLine = VsInkSoft
+    val ringText = VsInk
+    var mapStateRef by remember { mutableStateOf<MapState?>(null) }
+
     val mapState = rememberMapState(
         baseStyle = BaseStyle.Uri(if (darkMode) STYLE_DARK else STYLE_LIGHT),
         initialCameraPosition = CameraPosition(target = Position(69.279, 41.311), zoom = 11.0)
-    )
+    ) {
+        AtmLayers(atmData, ringFill, ringLine, ringText) { feature, isCluster, expansionZoom ->
+            val at = (feature.geometry as? Point)?.coordinates
+            if (isCluster) {
+                if (at != null) mapStateRef?.let { st ->
+                    scope.launch {
+                        runCatching {
+                            st.animateCamera(CameraUpdate(target = at, zoom = expansionZoom()), CameraAnimation.Ease(500.milliseconds))
+                        }
+                    }
+                }
+            } else {
+                feature.properties?.get("i")?.jsonPrimitive?.intOrNull?.let { currentAtmPins.getOrNull(it) }?.let { tapPin(it) }
+            }
+        }
+    }
+    mapStateRef = mapState
 
     LaunchedEffect(mapState) {
         onTileFailure(false)
@@ -150,14 +205,14 @@ actual fun BankMapView(
             mapState.animateCamera(mapState.cameraPosition.toCameraUpdate(), CameraAnimation.Ease(1.milliseconds))
         }
     }
-    val specs = remember(settled, pins, selectedId, labelMode, sell, best, viewSize) {
+    val specs = remember(settled, otherPins, selectedId, labelMode, sell, best, viewSize) {
         val vp = settled ?: return@remember emptyList()
         val sw = vp.visibleBounds.southwest
         val ne = vp.visibleBounds.northeast
         // Grown by half a viewport each way: pins just off screen are already decided, so scrolling reveals no surprises.
         val padLat = (ne.latitude - sw.latitude) * 0.5
         val padLng = (ne.longitude - sw.longitude) * 0.5
-        val inView = pins.filter {
+        val inView = otherPins.filter {
             it.lat in (sw.latitude - padLat)..(ne.latitude + padLat) && it.lng in (sw.longitude - padLng)..(ne.longitude + padLng)
         }
         buildMarkerSpecs(inView, selectedId, labelMode, sell, best, vp.cameraPosition.zoom, density, viewSize.width.toFloat(), viewSize.height.toFloat()) { lat, lng ->
@@ -235,6 +290,11 @@ actual fun BankMapView(
             myLoc?.let { (lat, lng) ->
                 Image(renderer.locationDot(), null, Modifier.placedAt(Position(lng, lat)).zIndex(3f))
             }
+            // The chosen ATM: the one overlay of the ATM layer, so it stands out above its neighbours.
+            atmPins.firstOrNull { it.id == selectedId }?.let { p ->
+                val spec = MarkerSpec(MarkerKind.ATM, p.lat, p.lng, selected = true, pin = p, count = p.atmTotal)
+                Image(renderer.image(spec), p.title, Modifier.placedAt(Position(p.lng, p.lat)).zIndex(2f))
+            }
             specs.forEach { spec ->
                 key(spec.imageKey, spec.lat, spec.lng) {
                     Image(
@@ -247,5 +307,82 @@ actual fun BankMapView(
                 }
             }
         }
+    )
+}
+
+private const val EMPTY_FC = """{"type":"FeatureCollection","features":[]}"""
+
+/** One point per ATM spot: "i" = index in the ATM pin list, "n" = ATMs standing there. */
+private fun atmGeoJson(pins: List<MapPin>): String = buildString(pins.size * 72 + 48) {
+    append("""{"type":"FeatureCollection","features":[""")
+    pins.forEachIndexed { i, p ->
+        if (i > 0) append(',')
+        append("""{"type":"Feature","geometry":{"type":"Point","coordinates":[""")
+        append(p.lng).append(',').append(p.lat)
+        append("""]},"properties":{"i":""").append(i).append(""","n":""").append(p.atmTotal).append("}}")
+    }
+    append("]}")
+}
+
+/**
+ * The ATM layer: rings like the overlay pins, clustered natively (by count of ATMs, not of spots) up to street
+ * zoom; a ring with a number = a cluster, or one spot with several ATMs. [onTap] gets the tapped feature,
+ * whether it is a cluster, and a way to ask the zoom that splits it.
+ */
+@Composable
+@org.maplibre.compose.util.MaplibreComposable
+private fun AtmLayers(
+    data: GeoJsonData,
+    fill: Color,
+    line: Color,
+    text: Color,
+    onTap: (org.maplibre.spatialk.geojson.Feature<org.maplibre.spatialk.geojson.Geometry, kotlinx.serialization.json.JsonObject?>, Boolean, suspend () -> Double) -> Unit
+) {
+    val source = rememberGeoJsonSource(
+        data,
+        GeoJsonOptions(
+            cluster = true,
+            clusterRadius = 44,
+            clusterMaxZoom = 15,
+            clusterProperties = mapOf(
+                "total" to GeoJsonOptions.ClusterPropertyAggregator<FloatValue>(
+                    mapper = feature["n"].asNumber(const(1)),
+                    reducer = feature.accumulated().asNumber() + feature["total"].asNumber()
+                )
+            )
+        )
+    )
+    val total = feature["total"].asNumber(feature["n"], const(1))
+    val handle = org.maplibre.compose.map.LocalMapState.current
+    val click: org.maplibre.compose.layers.FeaturesClickHandler = { features ->
+        val f = features.firstOrNull()
+        if (f != null) {
+            val cluster = source.isCluster(f)
+            onTap(f, cluster) { handle?.style?.sources?.get(source)?.getClusterExpansionZoom(f) ?: 16.0 }
+        }
+        ClickResult.Consume
+    }
+    CircleLayer(
+        id = "atm-rings",
+        source = source,
+        minZoom = 12f,
+        color = const(fill),
+        strokeColor = const(line),
+        strokeWidth = const(2.dp),
+        radius = step(total, const(6.dp), 2 to const(12.dp), 10 to const(14.dp), 100 to const(17.dp), 1000 to const(20.dp)),
+        onClick = click,
+        hitPadding = 10.dp
+    )
+    SymbolLayer(
+        id = "atm-counts",
+        source = source,
+        minZoom = 12f,
+        filter = total gt const(1f),
+        textField = format(span(total.convertToString())),
+        textFont = const(listOf("Noto Sans Bold")),
+        textSize = const(11.sp),
+        textColor = const(text),
+        textAllowOverlap = const(true),
+        textIgnorePlacement = const(true)
     )
 }
