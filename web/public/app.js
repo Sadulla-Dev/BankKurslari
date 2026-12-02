@@ -1080,6 +1080,7 @@ function ensureMap() {
       addMousePanFallback(map);
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
       S.map = map;
+      bindAtmEvents(map);
       mapDarkMode = S.dark;
       // Coalesced: a mouse-wheel zoom fires one moveend per tick, and with a large branch dataset each
       // render rebuilds up to 150 DOM markers — running that for every tick in a fast scroll backs up
@@ -1294,6 +1295,127 @@ function renderMap() {
   setText("mcName", top.bank);
   setText("mcSub", t.mapBest(group(S.amount), unit(S.cur, S.amount)) + (S.user && nb ? ", " + t.km(kmFmt(distKm(S.user, [nb.lat, nb.lng]))) : ""));
   $("mcGo").href = nb ? directions(nb.lat, nb.lng) : "#";
+}
+
+/* ---------- ATMs: one native layer on the same map, clustered by MapLibre ---------- */
+
+const ATM_SRC = "atms";
+const ATM_APPROX = "#8A8F9C";
+let atmOn = false;
+let atmData = null;
+let atmLoading = null;
+let atmEventsBound = false;
+const atmAccent = () => (S.dark ? "#5FD3A0" : "#0B7A54");
+const atmRing = () => (S.dark ? "#1A1B20" : "#FFFFFF");
+
+/** /api/atms: every ATM of the banks' own lists, the national portal and the bank.uz filler (backend/src/atmMerge.js). */
+function loadAtms() {
+  return atmLoading ||= getJSON("/api/atms")
+    .then((j) => (atmData = (j.atms || []).filter((a) => Number.isFinite(a.lat) && Number.isFinite(a.lng))))
+    .catch((e) => { atmLoading = null; throw e; });
+}
+function atmGeoJSON(list) {
+  return {
+    type: "FeatureCollection",
+    features: list.map((a, i) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [a.lng, a.lat] },
+      properties: { i, approx: !!a.approx }
+    }))
+  };
+}
+function setAtmVisible(on) {
+  if (!S.map) return;
+  for (const id of ["atm-clusters", "atm-count", "atm-points"]) {
+    if (S.map.getLayer(id)) S.map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+  }
+}
+/** Adds the source and layers once per style; a theme switch wipes them, so this runs again on style.load. */
+function mountAtms() {
+  const map = S.map;
+  if (!map || !atmData) return;
+  if (!map.getSource(ATM_SRC)) {
+    map.addSource(ATM_SRC, { type: "geojson", data: atmGeoJSON(atmData), cluster: true, clusterMaxZoom: 13, clusterRadius: 42 });
+    map.addLayer({
+      id: "atm-clusters", type: "circle", source: ATM_SRC, filter: ["has", "point_count"],
+      paint: {
+        "circle-color": atmAccent(), "circle-stroke-color": atmRing(), "circle-stroke-width": 3,
+        "circle-radius": ["step", ["get", "point_count"], 16, 100, 20, 1000, 25]
+      }
+    });
+    map.addLayer({
+      id: "atm-count", type: "symbol", source: ATM_SRC, filter: ["has", "point_count"],
+      layout: { "text-field": ["get", "point_count_abbreviated"], "text-font": ["Noto Sans Bold"], "text-size": 13, "text-allow-overlap": true },
+      paint: { "text-color": S.dark ? "#0E1014" : "#FFFFFF" }
+    });
+    map.addLayer({
+      id: "atm-points", type: "circle", source: ATM_SRC, filter: ["!", ["has", "point_count"]],
+      paint: {
+        "circle-color": ["case", ["get", "approx"], ATM_APPROX, atmAccent()],
+        "circle-stroke-color": atmRing(), "circle-stroke-width": 2, "circle-radius": 6
+      }
+    });
+  }
+  setAtmVisible(atmOn);
+}
+function atmPopupHTML(a) {
+  const t = L();
+  const tags = [
+    a.cards?.length ? a.cards.join(" · ") : null,
+    a.h24 ? t.atmH24 : null,
+    a.cashIn ? t.atmCashIn : null,
+    a.fx ? t.atmFx : null,
+    a.usd ? t.atmUsd : null
+  ].filter(Boolean);
+  return `<div class="atm-pop">
+    <b>${esc(a.bank)}</b>
+    ${a.address ? `<small>${esc(a.address)}</small>` : ""}
+    ${a.hours ? `<small>${esc(a.hours)}</small>` : ""}
+    ${tags.length ? `<div class="atm-tags">${tags.map((x) => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
+    ${a.n > 1 ? `<small>${esc(t.atmCount(a.n))}</small>` : ""}
+    ${a.approx ? `<small class="atm-approx">${esc(t.atmApprox)}</small>` : ""}
+    <a class="btn btn-accent btn-sm atm-go" href="${esc(directions(a.lat, a.lng))}" target="_blank" rel="noopener">${esc(t.atmGo)}</a>
+  </div>`;
+}
+function bindAtmEvents(map) {
+  if (atmEventsBound) return;
+  atmEventsBound = true;
+  // A theme switch wipes the source and layers. MapLibre here reports the new style with styledata and then idle
+  // (not style.load), so the layers come back on idle whenever the source is missing.
+  map.on("idle", () => { if (atmData && !map.getSource(ATM_SRC)) mountAtms(); });
+  map.on("click", "atm-clusters", (e) => {
+    const f = e.features[0];
+    map.getSource(ATM_SRC).getClusterExpansionZoom(f.properties.cluster_id, (err, zoom) => {
+      if (!err) map.easeTo({ center: f.geometry.coordinates, zoom });
+    });
+  });
+  map.on("click", "atm-points", (e) => {
+    const f = e.features[0];
+    const a = atmData?.[f.properties.i];
+    if (!a) return;
+    new maplibregl.Popup({ offset: 12, maxWidth: "300px", className: "cp-pop", focusAfterOpen: false })
+      .setLngLat(f.geometry.coordinates).setHTML(atmPopupHTML(a)).addTo(map);
+  });
+  for (const id of ["atm-clusters", "atm-points"]) {
+    map.on("mouseenter", id, () => (map.getCanvas().style.cursor = "pointer"));
+    map.on("mouseleave", id, () => (map.getCanvas().style.cursor = ""));
+  }
+}
+function toggleAtms() {
+  atmOn = !atmOn;
+  const btn = $("mapAtm");
+  btn.classList.toggle("on", atmOn);
+  btn.setAttribute("aria-pressed", String(atmOn));
+  if (!atmOn) return setAtmVisible(false);
+  ensureMap()
+    .then(() => loadAtms())
+    .then(() => { if (atmOn) mountAtms(); })
+    .catch((error) => {
+      console.error("ATMs failed to load:", error);
+      atmOn = false;
+      btn.classList.remove("on");
+      btn.setAttribute("aria-pressed", "false");
+    });
 }
 
 /* ---------- history ---------- */
@@ -1747,6 +1869,7 @@ function bind() {
     setMapOnly(it.dataset.bank, it.dataset.lat ? [+it.dataset.lat, +it.dataset.lng] : null);
   });
   $("mapOnlyClear").addEventListener("click", () => setMapOnly(null));
+  $("mapAtm").addEventListener("click", toggleAtms);
   $("mapWeekend").addEventListener("click", () => loadWeekend().catch(() => null).then(() => setWeekendOnly(!S.wkOnly)));
   $("wkMore").addEventListener("click", () => { S.wkAll = !S.wkAll; renderWeekend(); });
   // Links of the page's footer block that this app can show itself (the pages stay for search engines and other pages):
