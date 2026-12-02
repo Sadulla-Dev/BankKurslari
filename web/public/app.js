@@ -1303,6 +1303,7 @@ const ATM_SRC = "atms";
 const ATM_APPROX = "#8A8F9C";
 let atmOn = false;
 let atmData = null;
+let atmSpotList = null; // atmData grouped by place (atmSpots)
 let atmLoading = null;
 let atmEventsBound = false;
 const atmAccent = () => (S.dark ? "#5FD3A0" : "#0B7A54");
@@ -1311,16 +1312,51 @@ const atmRing = () => (S.dark ? "#1A1B20" : "#FFFFFF");
 /** /api/atms: every ATM of the banks' own lists, the national portal and the bank.uz filler (backend/src/atmMerge.js). */
 function loadAtms() {
   return atmLoading ||= getJSON("/api/atms")
-    .then((j) => (atmData = (j.atms || []).filter((a) => Number.isFinite(a.lat) && Number.isFinite(a.lng))))
+    .then((j) => {
+      atmData = (j.atms || []).filter((a) => Number.isFinite(a.lat) && Number.isFinite(a.lng));
+      atmSpotList = atmSpots(atmData);
+      return atmData;
+    })
     .catch((e) => { atmLoading = null; throw e; });
 }
-function atmGeoJSON(list) {
+/**
+ * ATMs within `radius` metres of a spot's first ATM share it: a mall or a bank office with several ATMs (often of
+ * different banks) becomes one point with a count, whose popup lists them all, instead of a stack of points that no
+ * zoom separates. Hash grid, O(n). Same rule as the app (MapModel.kt atmSpots).
+ */
+function atmSpots(list, radius = 25) {
+  const cellLat = radius / 111000;
+  const grid = new Map();
+  const spots = [];
+  for (const a of list) {
+    const cellLng = cellLat / Math.max(Math.cos((a.lat * Math.PI) / 180), 0.2);
+    const cx = Math.floor(a.lng / cellLng), cy = Math.floor(a.lat / cellLat);
+    let hit = null;
+    for (let dx = -1; dx <= 1 && !hit; dx++) {
+      for (let dy = -1; dy <= 1 && !hit; dy++) {
+        for (const sp of grid.get(`${cx + dx},${cy + dy}`) || []) {
+          if (distKm([sp.lat, sp.lng], [a.lat, a.lng]) * 1000 <= radius) { hit = sp; break; }
+        }
+      }
+    }
+    if (hit) hit.atms.push(a);
+    else {
+      const sp = { lat: a.lat, lng: a.lng, atms: [a] };
+      spots.push(sp);
+      const k = `${cx},${cy}`;
+      grid.has(k) ? grid.get(k).push(sp) : grid.set(k, [sp]);
+    }
+  }
+  return spots;
+}
+const atmTotal = (atms) => atms.reduce((n, a) => n + (a.n > 1 ? a.n : 1), 0);
+function atmGeoJSON(spots) {
   return {
     type: "FeatureCollection",
-    features: list.map((a, i) => ({
+    features: spots.map((sp, i) => ({
       type: "Feature",
-      geometry: { type: "Point", coordinates: [a.lng, a.lat] },
-      properties: { i, approx: !!a.approx }
+      geometry: { type: "Point", coordinates: [sp.lng, sp.lat] },
+      properties: { i, n: atmTotal(sp.atms), approx: sp.atms.every((a) => a.approx) }
     }))
   };
 }
@@ -1333,33 +1369,41 @@ function setAtmVisible(on) {
 /** Adds the source and layers once per style; a theme switch wipes them, so this runs again on style.load. */
 function mountAtms() {
   const map = S.map;
-  if (!map || !atmData) return;
+  if (!map || !atmSpotList) return;
   if (!map.getSource(ATM_SRC)) {
-    map.addSource(ATM_SRC, { type: "geojson", data: atmGeoJSON(atmData), cluster: true, clusterMaxZoom: 13, clusterRadius: 42 });
+    // Clusters count ATMs (the sum of the spots' "n"), not spots. Past street zoom every spot stands alone.
+    map.addSource(ATM_SRC, {
+      type: "geojson", data: atmGeoJSON(atmSpotList), cluster: true, clusterMaxZoom: 15, clusterRadius: 42,
+      clusterProperties: { total: ["+", ["get", "n"]] }
+    });
     map.addLayer({
       id: "atm-clusters", type: "circle", source: ATM_SRC, filter: ["has", "point_count"],
       paint: {
         "circle-color": atmAccent(), "circle-stroke-color": atmRing(), "circle-stroke-width": 3,
-        "circle-radius": ["step", ["get", "point_count"], 16, 100, 20, 1000, 25]
+        "circle-radius": ["step", ["get", "total"], 16, 100, 20, 1000, 25]
       }
-    });
-    map.addLayer({
-      id: "atm-count", type: "symbol", source: ATM_SRC, filter: ["has", "point_count"],
-      layout: { "text-field": ["get", "point_count_abbreviated"], "text-font": ["Noto Sans Bold"], "text-size": 13, "text-allow-overlap": true },
-      paint: { "text-color": S.dark ? "#0E1014" : "#FFFFFF" }
     });
     map.addLayer({
       id: "atm-points", type: "circle", source: ATM_SRC, filter: ["!", ["has", "point_count"]],
       paint: {
         "circle-color": ["case", ["get", "approx"], ATM_APPROX, atmAccent()],
-        "circle-stroke-color": atmRing(), "circle-stroke-width": 2, "circle-radius": 6
+        "circle-stroke-color": atmRing(), "circle-stroke-width": 2, "circle-radius": ["case", [">", ["get", "n"], 1], 13, 6]
       }
+    });
+    map.addLayer({
+      // The number of ATMs: on clusters, and on a single spot that holds several. Added last so it sits on the rings.
+      id: "atm-count", type: "symbol", source: ATM_SRC, filter: [">", ["coalesce", ["get", "total"], ["get", "n"]], 1],
+      layout: {
+        "text-field": ["to-string", ["coalesce", ["get", "total"], ["get", "n"]]],
+        "text-font": ["Noto Sans Bold"], "text-size": 13, "text-allow-overlap": true, "text-ignore-placement": true
+      },
+      paint: { "text-color": S.dark ? "#0E1014" : "#FFFFFF" }
     });
   }
   setAtmVisible(atmOn);
 }
-function atmPopupHTML(a) {
-  const t = L();
+/** One ATM's facts: the bank, where, when, what it does. */
+function atmFactsHTML(a, t) {
   const tags = [
     a.cards?.length ? a.cards.join(" · ") : null,
     a.h24 ? t.atmH24 : null,
@@ -1367,14 +1411,22 @@ function atmPopupHTML(a) {
     a.fx ? t.atmFx : null,
     a.usd ? t.atmUsd : null
   ].filter(Boolean);
-  return `<div class="atm-pop">
-    <b>${esc(a.bank)}</b>
+  return `<b>${esc(a.bank)}</b>
     ${a.address ? `<small>${esc(a.address)}</small>` : ""}
     ${a.hours ? `<small>${esc(a.hours)}</small>` : ""}
     ${tags.length ? `<div class="atm-tags">${tags.map((x) => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
     ${a.n > 1 ? `<small>${esc(t.atmCount(a.n))}</small>` : ""}
-    ${a.approx ? `<small class="atm-approx">${esc(t.atmApprox)}</small>` : ""}
-    <a class="btn btn-accent btn-sm atm-go" href="${esc(directions(a.lat, a.lng))}" target="_blank" rel="noopener">${esc(t.atmGo)}</a>
+    ${a.approx ? `<small class="atm-approx">${esc(t.atmApprox)}</small>` : ""}`;
+}
+/** A spot's popup: its one ATM, or a scrolling list of all of them under their count; one directions button. */
+function atmPopupHTML(sp) {
+  const t = L();
+  const go = `<a class="btn btn-accent btn-sm atm-go" href="${esc(directions(sp.lat, sp.lng))}" target="_blank" rel="noopener">${esc(t.atmGo)}</a>`;
+  if (sp.atms.length === 1) return `<div class="atm-pop">${atmFactsHTML(sp.atms[0], t)}${go}</div>`;
+  return `<div class="atm-pop">
+    <b>${esc(t.atmCount(atmTotal(sp.atms)))}</b>
+    <ul class="atm-list">${sp.atms.map((a) => `<li>${atmFactsHTML(a, t)}</li>`).join("")}</ul>
+    ${go}
   </div>`;
 }
 function bindAtmEvents(map) {
@@ -1391,10 +1443,14 @@ function bindAtmEvents(map) {
   });
   map.on("click", "atm-points", (e) => {
     const f = e.features[0];
-    const a = atmData?.[f.properties.i];
-    if (!a) return;
-    new maplibregl.Popup({ offset: 12, maxWidth: "300px", className: "cp-pop", focusAfterOpen: false })
-      .setLngLat(f.geometry.coordinates).setHTML(atmPopupHTML(a)).addTo(map);
+    const sp = atmSpotList?.[f.properties.i];
+    if (!sp) return;
+    const pop = new maplibregl.Popup({ offset: 14, maxWidth: "300px", className: "cp-pop", focusAfterOpen: false })
+      .setLngLat(f.geometry.coordinates).setHTML(atmPopupHTML(sp)).addTo(map);
+    // A tall list near the top would open under the chips over the map: move the map until it clears them.
+    const bar = document.querySelector(".map-top")?.getBoundingClientRect();
+    const box = pop.getElement()?.getBoundingClientRect();
+    if (bar && box && box.top < bar.bottom + 8) map.panBy([0, box.top - bar.bottom - 8]);
   });
   for (const id of ["atm-clusters", "atm-points"]) {
     map.on("mouseenter", id, () => (map.getCanvas().style.cursor = "pointer"));
