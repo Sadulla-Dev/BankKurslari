@@ -219,40 +219,44 @@ fun TarixScreen(
 
         // Alerts
         Text(pick(lang, "Ogohlantirishlar", "Оповещения", "Alerts"), style = VsType.Title, color = VsInk, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
-        val full = alerts.size >= Alerts.MAX
-        VsPanel {
-            if (alerts.isEmpty()) {
-                Text(
-                    pick(lang, "Kurs belgilangan qiymatga yetsa, xabar keladi.", "Придёт уведомление, когда курс достигнет цели.", "You get a notice when the rate hits your target."),
-                    style = VsType.Meta, color = VsInkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
-                )
-                VsDivider()
-            }
-            alerts.forEach { a ->
-                AlertRow(a, ru, unit) {
-                    Alerts.remove(a.id)
-                    alerts = Alerts.load()
+        // iOS has no background check (the Android RateWorker), so an alert set here would never fire: iOS users set
+        // them in the Telegram bot, which checks hourly with the same rule (Alerts.kt) and messages them.
+        if (usagePlatform == "ios") BotAlertsPanel() else {
+            val full = alerts.size >= Alerts.MAX
+            VsPanel {
+                if (alerts.isEmpty()) {
+                    Text(
+                        pick(lang, "Kurs belgilangan qiymatga yetsa, xabar keladi.", "Придёт уведомление, когда курс достигнет цели.", "You get a notice when the rate hits your target."),
+                        style = VsType.Meta, color = VsInkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                    )
+                    VsDivider()
                 }
-                VsDivider()
+                alerts.forEach { a ->
+                    AlertRow(a, ru, unit) {
+                        Alerts.remove(a.id)
+                        alerts = Alerts.load()
+                    }
+                    VsDivider()
+                }
+                val addText = pick(lang, "Ogohlantirish qoʻshish", "Добавить оповещение", "Add alert")
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                        .clickable(enabled = !full, role = Role.Button) { showAdd = true }
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(addText, style = VsType.BodyMedium, color = if (full) VsInkSoft else VsEmerald, modifier = Modifier.weight(1f))
+                    Icon(Icons.Outlined.NotificationsNone, null, tint = if (full) VsInkSoft else VsEmerald, modifier = Modifier.size(20.dp))
+                }
             }
-            val addText = pick(lang, "Ogohlantirish qoʻshish", "Добавить оповещение", "Add alert")
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                    .clickable(enabled = !full, role = Role.Button) { showAdd = true }
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(addText, style = VsType.BodyMedium, color = if (full) VsInkSoft else VsEmerald, modifier = Modifier.weight(1f))
-                Icon(Icons.Outlined.NotificationsNone, null, tint = if (full) VsInkSoft else VsEmerald, modifier = Modifier.size(20.dp))
+            if (full) {
+                Text(
+                    pick(lang, "Chegara: ${Alerts.MAX} ta. Yangisi uchun birini oʻchiring.",
+                        "Лимит: ${Alerts.MAX}. Удалите одно, чтобы добавить.",
+                        "Limit: ${Alerts.MAX}. Delete one to add more."),
+                    style = VsType.Meta, color = VsInkSoft, modifier = Modifier.padding(horizontal = 4.dp)
+                )
             }
-        }
-        if (full) {
-            Text(
-                pick(lang, "Chegara: ${Alerts.MAX} ta. Yangisi uchun birini oʻchiring.",
-                    "Лимит: ${Alerts.MAX}. Удалите одно, чтобы добавить.",
-                    "Limit: ${Alerts.MAX}. Delete one to add more."),
-                style = VsType.Meta, color = VsInkSoft, modifier = Modifier.padding(horizontal = 4.dp)
-            )
         }
 
         // Gold bar prices of the Central Bank.
@@ -593,4 +597,29 @@ fun formatFullDate(iso: String): String {
     return if (parts.size == 3) "${parts[2]}.${parts[1]}.${parts[0]}" else iso
 }
 
-
+/** iOS: alerts live in the Telegram bot (@qulaykursbot). The start payload tells the bot's /stats where users came from. */
+@Composable
+private fun BotAlertsPanel() {
+    VsPanel {
+        Text(
+            pick(lang, "Kurs belgilangan qiymatga yetsa, Telegram botimiz xabar yuboradi.",
+                "Когда курс достигнет цели, наш Telegram-бот пришлёт сообщение.",
+                "Our Telegram bot messages you when the rate hits your target."),
+            style = VsType.Meta, color = VsInkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+        )
+        VsDivider()
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                .clickable(role = Role.Button) {
+                    Usage.track("alert_bot")
+                    openUri("https://t.me/qulaykursbot?start=ios_alerts")
+                }
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(pick(lang, "Telegram botda ogohlantirish qoʻyish", "Поставить оповещение в Telegram-боте", "Set an alert in the Telegram bot"),
+                style = VsType.BodyMedium, color = VsEmerald, modifier = Modifier.weight(1f))
+            Icon(Icons.Outlined.NotificationsNone, null, tint = VsEmerald, modifier = Modifier.size(20.dp))
+        }
+    }
+}
