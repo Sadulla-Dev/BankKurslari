@@ -8,6 +8,11 @@
     "start": "node src/server.js",
     "build": "node src/build.js",
     "import:yandex-branches": "node scripts/import-yandex-branches.mjs",
+    "import:hdx-atms": "node scripts/import-hdx-atms.mjs",
+    "import:bankx-atms": "node scripts/import-bankx-atms.mjs",
+    "refresh:official-atms": "node scripts/refresh-official-atms.mjs",
+    "export:atm-master": "node scripts/export-atm-master.mjs",
+    "validate:atm-data": "node scripts/validate-atm-data.mjs",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {

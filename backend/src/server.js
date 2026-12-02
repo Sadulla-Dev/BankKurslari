@@ -1097,14 +1097,16 @@ async function getAtms({ force = false } = {}) {
     return cachedAtms.atms;
   }
 
-  // The banks' own ATM lists, with the old bank.uz scrape filling the banks and spots they leave out (src/atmMerge.js).
+  // The banks' own ATM lists and the national bank-services directory, with the old bank.uz scrape filling gaps
+  // (src/atmMerge.js).
   const staticAtms = await loadStatic("atms.json");
+  const bankx = await loadStatic("bankx-atms.json");
   const official = await getOfficialAtms({ force }).catch((error) => {
     console.error("Official ATMs failed:", error.message);
     return [];
   });
-  if (official.length || staticAtms?.length) {
-    const { atms, report } = mergeAtms(official, staticAtms || []);
+  if (official.length || staticAtms?.length || bankx?.atms?.length) {
+    const { atms, report } = mergeAtms(official, staticAtms || [], bankx?.atms || []);
     console.log("ATMs:", JSON.stringify(report));
     cachedAtms = { cachedAt: Date.now(), atms };
     return atms;

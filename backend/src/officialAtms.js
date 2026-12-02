@@ -6,6 +6,9 @@
 // (unknown, not "no"). A failing importer is skipped, never fatal.
 
 import * as cheerio from "cheerio";
+import { existsSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 // Some banks refuse GitHub's servers (Kapitalbank answers 403): those pages are read again through the API Worker's
@@ -44,6 +47,52 @@ async function getDirectOrRelay(url) {
     });
     if (res.status !== 200) throw new Error(`${error.message}; via Cloudflare HTTP ${res.status}`);
     return res.text();
+  }
+}
+
+// Last resort for bank pages behind a Cloudflare challenge (Kapitalbank). The relay needs FETCH_KEY; a local
+// Playwright Chromium can render the page without it. Off with ATM_BROWSER_FALLBACK=0.
+const BROWSER_FALLBACK = process.env.ATM_BROWSER_FALLBACK !== "0";
+
+function localChromium() {
+  if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE) return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
+  const home = homedir();
+  const roots = [
+    process.env.PLAYWRIGHT_BROWSERS_PATH,
+    process.platform === "win32" ? join(process.env.LOCALAPPDATA || join(home, "AppData", "Local"), "ms-playwright") : null,
+    process.platform === "darwin" ? join(home, "Library", "Caches", "ms-playwright") : null,
+    join(home, ".cache", "ms-playwright")
+  ].filter(Boolean);
+  const rels = process.platform === "win32"
+    ? ["chrome-win64/chrome.exe", "chrome-win/chrome.exe"]
+    : process.platform === "darwin" ? ["chrome-mac/Chromium.app/Contents/MacOS/Chromium"] : ["chrome-linux/chrome"];
+  for (const root of roots) {
+    let dirs;
+    try {
+      dirs = readdirSync(root).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)));
+    } catch { continue; }
+    for (const dir of dirs) for (const rel of rels) {
+      const exe = join(root, dir, rel);
+      if (existsSync(exe)) return exe;
+    }
+  }
+  return null;
+}
+
+async function getWithBrowser(url) {
+  const { chromium } = await import("playwright-core");
+  const browser = await chromium.launch({
+    headless: true, executablePath: localChromium() || undefined,
+    args: ["--disable-blink-features=AutomationControlled"]
+  });
+  try {
+    const context = await browser.newContext({ userAgent: UA, locale: "uz-UZ", viewport: { width: 1440, height: 900 } });
+    const page = await context.newPage();
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 90000 });
+    await page.waitForSelector("script#__NUXT_DATA__", { state: "attached", timeout: 60000 });
+    return await page.content();
+  } finally {
+    await browser.close();
   }
 }
 
@@ -171,7 +220,17 @@ export function kapitalbankAtms(html) {
 
 const importers = {
   async Kapitalbank() {
-    return kapitalbankAtms(await getDirectOrRelay("https://kapitalbank.uz/uz/branches"));
+    const url = "https://kapitalbank.uz/uz/branches";
+    try {
+      return kapitalbankAtms(await getDirectOrRelay(url));
+    } catch (error) {
+      if (!BROWSER_FALLBACK) throw error;
+      try {
+        return kapitalbankAtms(await getWithBrowser(url));
+      } catch (browserError) {
+        throw new Error(`${error.message}; browser: ${browserError.message}`);
+      }
+    }
   },
 
   async "Xalq banki"() {

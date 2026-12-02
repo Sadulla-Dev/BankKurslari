@@ -1,4 +1,4 @@
-# Bankomatlar (ATM): banklarning o‘z manbalari — 2026-12-01 tekshiruvi
+# Bankomatlar (ATM): rasmiy ro‘yxatlar va milliy portal — 2026-12-02
 
 ## Nega kerak
 
@@ -9,9 +9,9 @@ Hozirgi `data/atms.json` — bank.uz dan bir martalik scrape (2026-10-15).
 - NBU, SQB, TBC, Anorbank, Trastbank, Orient Finans, Tenge, Turon, Poytaxt umuman yo‘q.
 - Ilovada `Atm` modelida manzil maydoni yo‘q, pin bosilsa faqat bank nomi chiqadi.
 
-Shuning uchun xaritadagi ATM qatlami "Bankomat" chipi ortida, standart holatda o‘chiq.
+Shuning uchun 2026-12-02 da ikki to‘liq manba birlashtirildi: 20 bankning o‘z saytlari va bankxizmatlari.uz milliy portali. bank.uz esa faqat bo‘shliqni to‘ldiradi.
 
-## Topilgan manbalar: 20 bank, ~7 570 ATM
+## 1-manba: banklarning o‘z ro‘yxatlari — 20 bank, 7 549 ATM
 
 Taqqoslash uchun: Uzcard o‘z saytida tarmog‘ida "16 ming+" bankomat borligini yozadi. Faqat Humo ishlaydigan ATMlar bu songa kirmagan bo‘lishi mumkin. Rasmiy umumiy son (Markaziy bank statistikasi) bu tekshiruvda olinmadi.
 
@@ -42,27 +42,56 @@ Hammasi serverdan oddiy `fetch` bilan ochiladi (Kapitalbank bundan mustasno: u `
 
 Bitrix banklar (MKBank, Aloqabank, Turon, Poytaxt) bitta modulni ishlatadi: `ajax_map_search.php?q=a`, ATM bo‘limi `section_id = 3184`. Ularni bitta yig‘uvchi o‘qiy oladi.
 
-## Topilmadi
+## 2-manba: bankxizmatlari.uz milliy portali — 30 bank, 10 454 ATM
 
-- **TBC** — `tbcbank.uz/api/v1/locations-map-atms` bor, lekin bo‘sh qaytadi. Bankning o‘z ATMlari yo‘q; `locations-map-caps` da 12 ta xizmat nuqtasi bor.
-- **Asakabank** — bank ATM ro‘yxatini e’lon qilmaydi. Saytning backendi (`back.asakabank.uz`, Django) `bank-structure/v1/companies/?page_size=500` da 24 ta yozuv beradi: 22 ta BXM, bosh ofis va **faqat 1 ta ATM** (`type=3`; `number_atms` maydoni deyarli hammasida bo‘sh). Saytning JS kodida ATM xaritasi yoki endpointi yo‘q. Backend so‘rovni brauzer User-Agent'i bilan qabul qiladi (curl'ning standart UA'siga 403, Node fetch ulanishni uzadi). Asakabank uchun hozircha yagona manba — bank.uz (142 ta, manzillar taxminiy).
-- **AVO** — faqat kartomatlar (karta chiqaradi, naqd pul bermaydi).
+Manba: `https://bankxizmatlari.uz/uz/atms/` (xarita: `?view=map`). Bu banklarning umumiy xizmat ko‘rsatish portali; har bir yozuvda bank, manzil, karta tizimlari va xizmat belgilari bor.
+
+- Ro‘yxatda **10 454** ATM; xarita payload’i (`arMapPins`) texnik cheklov tufayli 10 000 ta pin beradi. Qolgan 454 ta yozuv `/{id}/` detail sahifasidan olinadi.
+- Koordinatalar tuzatiladi: portal ba’zi yozuvlarda o‘nlik nuqtasini tushirib qoldiradi (`69296709` → `69.296709`) yoki LAT/LONni almashtiradi. 454 ta yozuvning koordinatasi detail sahifasidan olindi; yana 61 ta buzuq koordinata normalizatsiya orqali tuzatildi. Natijada **10 454/10 454** yozuv O‘zbekiston chegarasidagi haqiqiy koordinataga ega.
+- Maydonlar: `cards` (UZCARD/HUMO/VISA/Mastercard/UnionPay/MIR), `cashIn`, `fx`, `usd`, `h24`, `address`, `portalId`, `source`.
+- Bank nomi logotip faylidan aniqlanadi; 30 bankning hammasi ma’lum, noma’lum logotip **0**.
+- Litsenziya: ochiq, faktik bankomat ma’lumotlari. Har qanday nashrda `bankxizmatlari.uz` manba sifatida ko‘rsatilishi kerak.
+
+Birlashtirishda rasmiy ro‘yxat ustun: bir bankning 30 m ichidagi ikki manba yozuvi bitta pinga tushadi, rasmiy manzil va `source` saqlanadi, portal esa karta/xizmat belgilarini to‘ldiradi. Portal qamramagan banklar (masalan yangi ATMlar) baribir ro‘yxatda qoladi.
+
+## Rasmiy saytida to‘liq ro‘yxat yo‘q banklar
+
+- **TBC** — `tbcbank.uz/api/v1/locations-map-atms` bo‘sh qaytadi. Bankning o‘z ATMlari yo‘q; `locations-map-caps` da 12 ta xizmat nuqtasi bor. Portalda ham yo‘q.
+- **Asakabank** — bank o‘z ATM ro‘yxatini e’lon qilmaydi (backendda 22 BXM va 1 ATM). Portalda **169** ATM bor, shu sababli endi bank.uz’ga tayanmaydi.
+- **AVO** — faqat kartomatlar (karta chiqaradi, naqd pul bermaydi); portalda 10 ta.
+- **Octobank** — o‘z sahifasida koordinata yo‘q; portalda 101 ta.
 - **Uzcard / Humo** — umumiy ATM xaritasi yo‘q: Uzcardda faqat "16 ming+" statistikasi, Humoda do‘konlar (merchant) ro‘yxatlari bor.
-- **Octobank** — `jismoniy-shaxslarga/octobank-bankomatlari` sahifasi bor, lekin koordinatalari yo‘q.
-- **Garant** (ulanish vaqti tugaydi), **Universal, Hayot, Apex, KDB, Ziraat, Saderat, Uzum** — ATM ro‘yxati topilmadi.
+- **Garant, Universal, APEX, KDB, Ziraat, Saderat, Uzum** — o‘z saytlarida yagona ATM ro‘yxati topilmadi; portal ularni qamrab oladi.
 
 ## Tavsiya etilgan reja
 
 1. **Importer** `officialAtms.js`: yuqoridagi 20 manba, har biri `{ bank, name, address, landmark?, hours?, h24?, cards?: ["UZCARD","HUMO","VISA",…], cashIn?, usd?, fx?, lat, lng, source }` ko‘rinishiga keltiriladi. Ishlamagan importer o‘tkazib yuboriladi, oldingi ma'lumoti saqlanib qoladi.
 2. **Shubhali koordinatalar**: 0/0 va O‘zbekistondan tashqaridagi nuqtalar tashlanadi. Bir nuqtada bitta bankning 3 tadan ortiq turli manzilli ATMi tursa (Xalq banki holati), ular xaritaga qo‘yilmaydi, faqat ro‘yxatda manzil bilan qoladi.
-3. **bank.uz** faqat rasmiy manbasi yo‘q banklar uchun qoladi (Asakabank, Infinbank, Garant…), "manzil taxminiy" belgisi bilan. Yoki butunlay olib tashlanadi.
+3. **bank.uz** faqat rasmiy ro‘yxat ham, portal ham qamramagan bank yoki joy uchun qoladi, "manzil taxminiy" belgisi bilan.
 4. **Ilova va sayt**: `Atm` ga address, landmark, hours, cards, cashIn, usd qo‘shiladi. Pin bosilganda manzil, "Yo‘nalish" tugmasi va belgilar (Humo / Uzcard / Visa / Dollar / Pul qo‘yish / 24 soat) chiqadi. Filtr: "Visa", "Dollar beradi", "24/7".
-5. **Yangilash**: `build.js full` (kuniga ikki marta), filiallar bilan birga.
+5. **Yangilash**: `npm run import:bankx-atms`, `npm run refresh:official-atms`, `npm run export:atm-master`, `npm run validate:atm-data`; `build.js full` natijani `api/atms.json` ga yozadi.
 
-## Amalga oshirildi (2026-12-01)
+## Amalga oshirildi
+
+### 2026-12-01
 
 - `src/officialAtms.js` — 20 bank importeri (Asakabank yo‘q). Kapitalbank sahifasi GitHub'dan 403 qaytaradi: `FETCH_KEY` bo‘lsa `_fetch` relay orqali o‘qiladi. SQB kirill yozuvi lotinga o‘giriladi (`cyrToLatin`).
 - `src/atmMerge.js` — rasmiy ro‘yxat asosiy manba. bank.uz nuqtasi faqat o‘sha bankning rasmiy ATMidan 300 m dan uzoqda bo‘lsa qo‘shiladi va `approx` belgisini oladi; uning 5 martadan ko‘p takrorlangan "manzil"i tashlab yuboriladi. Bir bankning 15 m ichidagi ATMlari bitta pinga birlashadi (`n`). Rasmiy nuqta ham `approx` bo‘ladi, agar manzilidagi viloyat koordinatadan uzoq bo‘lsa yoki bir nuqtada bitta bankning 3 tadan ortiq turli manzilli ATMi tursa.
 - `server.js getAtms` — `DATA_DIR/official-atms.json` da saqlanadi (20 soat). Bir bankning importeri ishlamay qolsa, o‘sha bankning oldingi ro‘yxati saqlanib qoladi. `build.js full` → `api/atms.json`.
-- Lokal sinov (Kapitalbanksiz): 6000 ta rasmiy ATM; shundan 347 tasi `approx`. bank.uz'ning 1100 nuqtasi rasmiy ATMlar bilan ustma-ust tushdi, 2031 tasi qo‘shimcha qo‘shildi. Natija: 5321 pin, ~940 KB.
 - Ilova: `Atm` modelida manzil, mo‘ljal, ish vaqti/24 soat, karta tizimlari, pul qo‘yish, dollar, valyuta almashtirish, ATMlar soni va "joylashuv taxminiy" belgisi bor. Bularning hammasi pin oynasida ko‘rinadi.
+
+### 2026-12-02 — Kapitalbank, milliy portal va to‘liq ro‘yxat
+
+- **Kapitalbank teshigi yopildi.** Cloudflare 403 berganda `getWithBrowser()` lokal Playwright Chromium bilan sahifani render qiladi; o‘chirish uchun `ATM_BROWSER_FALLBACK=0`. Natija: **1 549 ATM**, hammasida manzil, 486 tasida pul qo‘yish va valyuta almashtirish. `npx playwright install chromium` kerak bo‘lishi mumkin; `PLAYWRIGHT_CHROMIUM_EXECUTABLE` bilan yo‘lni ko‘rsatish ham mumkin.
+- `npm run refresh:official-atms -- --only=Kapitalbank` — faqat shu bankni yangilaydi, qolganlarini diskdan saqlaydi. `--only` siz barcha 20 bank yangilanadi.
+- Rasmiy baza: **7 549 ATM / 20 bank**; 7 547 tasida manzil, 389 tasi `approx`. Toshkent bbox'ida 2 848 ATM.
+- **Milliy portal qo‘shildi:** `npm run import:bankx-atms` → `data/bankx-atms.json`, **10 454 ATM / 30 bank**, 10 454 tasida koordinata. 700+ sahifa 24 soatlik kesh bilan yuklanadi; `--fresh` keshni chetlab o‘tadi, tarmoq uzilsa oldingi to‘liq snapshot saqlanadi.
+- `src/atmMerge.js` endi uch manbani birlashtiradi: rasmiy ro‘yxat + portal + bank.uz to‘ldiruvchisi. Bir bankning 30 m ichidagi ikki manba yozuvi bitta pinga tushadi; rasmiy manzil ustun, portal karta/xizmat belgilarini beradi. 15 m ichidagi bir manba yozuvlari ham bitta pinga tushadi (`n`). `40, 64` kabi qo‘pol koordinatalar o‘chirilmaydi, lekin `approx` deb belgilanadi.
+- `npm run export:atm-master` — `data/atm-master*.csv|geojson` yozadi:
+  - **9 926 pin** (bir binodagi bir nechta ATM `n` bilan birlashgan), shundan **4 074 Toshkent**da;
+  - **15 392 noyob ATM yozuvi** (rasmiy + portal + bank.uz to‘ldiruvchisi), shundan **6 039 Toshkent**da;
+  - 9 483 pinda manzil bor, 974 pin `approx` (manzil boshqa viloyatni ko‘rsatgan, bir nuqtada 3+ manzil yoki koordinata 4 kasrdan qo‘pol);
+  - 31 bank, jami `ATMsAtSpot` yig‘indisi 18 973 ta mashina.
+- `npm run validate:atm-data` — fayllar, koordinata chegaralari, takrorlar va Toshkent kesimini tekshiradi. Hozirgi holat: **OK**.
+- `server.js getAtms` va `build.js full` endi `data/bankx-atms.json` ni ham o‘qiydi; `/api/atms` javobi shu birlashgan ro‘yxat.
+- TBC’ning o‘z ATMi yo‘q. HDX/OSM’dagi **10** nomzod alohida qatlamda qoldi (`OSM_ATM_DATA.md`), avtomatik qo‘shilmaydi: ODbL share-alike va eskirgan nuqtalar xavfi bor.

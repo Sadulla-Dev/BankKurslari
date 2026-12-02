@@ -1,5 +1,6 @@
-// One ATM list for the map from two sources (backend/ATM_DATA_SOURCES.md):
+// One ATM list for the map from three sources (backend/ATM_DATA_SOURCES.md):
 //   - the banks' own lists (src/officialAtms.js): exact address, often hours, cards and services;
+//   - the national bank-services portal (data/bankx-atms.json): every bank, with coordinates and card/service flags;
 //   - the old bank.uz scrape (data/atms.json): broad, but 69% of its addresses are a branch or head office, not the ATM,
 //     and its points pile up on one spot. It only fills gaps, and every point from it is marked approx.
 // Output records drop empty fields to keep api/atms.json small:
@@ -24,6 +25,45 @@ export const atmBankKey = (name) => {
   if (/mikrokredit|^mkb/.test(k)) return "mkbank";
   return k.replace(/bank(i)?$/, "");
 };
+
+// One spelling per bank in both the API and the CSV exports.
+const BANK_NAMES = {
+  aab: "Asia Alliance Bank",
+  agro: "Agrobank",
+  aloqa: "Aloqabank",
+  anor: "Anorbank",
+  apex: "APEX BANK",
+  asaka: "Asakabank",
+  avo: "AVO bank",
+  brb: "BRB",
+  davr: "Davr bank",
+  eronsoderot: "Eron Soderot bank",
+  garant: "Garant bank",
+  hamkor: "Hamkorbank",
+  infin: "Infinbank",
+  ipakyuli: "Ipak Yuli Bank",
+  ipoteka: "Ipoteka bank",
+  kapital: "Kapitalbank",
+  kdbbank: "KDB Bank Uzbekiston",
+  kdbbankuzbekiston: "KDB Bank Uzbekiston",
+  mkbank: "MKBank",
+  my: "Mybank",
+  nbu: "O‘zbekiston Milliy banki",
+  octo: "Octobank",
+  orientfinans: "Orient Finans Bank",
+  poytaxt: "Poytaxt bank",
+  saderat: "Eron Soderot bank",
+  sqb: "O‘zsanoatqurilishbank",
+  tenge: "Tenge Bank",
+  trast: "Trastbank",
+  turon: "Turon bank",
+  universal: "Universal bank",
+  uzum: "UZUM BANK",
+  xalq: "Xalq banki",
+  ziraat: "Ziraat Bank"
+};
+export const canonicalBankName = (name) => BANK_NAMES[atmBankKey(name)] || String(name || "Bankomat").trim();
+
 
 /* ---------- a point far from the region its own address names ---------- */
 
@@ -71,8 +111,17 @@ export function farFromNamedRegion(a) {
 
 /* ---------- merge ---------- */
 
-const SAME_SPOT_M = 15; // same bank, closer than this: one pin
-const COVERED_M = 300;  // a bank.uz point this close to the bank's own ATM is that ATM
+const SAME_SPOT_M = 15;      // same source, same bank, closer than this: one pin
+const CROSS_SOURCE_M = 30;   // the two directories place the same ATM a little differently
+const COVERED_M = 300;       // a bank.uz point this close to the bank's own ATM is that ATM
+
+// 40, 64 is inside Uzbekistan but thousands of times coarser than a real ATM pin; four decimals is about 11 m.
+const decimals = (n) => {
+  const s = String(n);
+  const dot = s.indexOf(".");
+  return dot < 0 ? 0 : s.length - dot - 1;
+};
+const coarseCoordinate = (a) => Math.min(decimals(a.lat), decimals(a.lng)) < 4;
 
 function compact(a) {
   const out = { bank: a.bank };
@@ -88,7 +137,7 @@ function compact(a) {
 }
 
 /** Same bank, same spot: one record that counts them and keeps everything either one says. */
-function groupSameSpot(list) {
+function groupSameSpot(list, tolerance = SAME_SPOT_M) {
   const out = [];
   const cells = new Map(); // ~100 m grid cells per bank, so the search stays local
   for (const a of list) {
@@ -98,7 +147,7 @@ function groupSameSpot(list) {
       const k = `${atmBankKey(a.bank)}|${Math.round(a.lat * 1000) + dx}|${Math.round(a.lng * 1000) + dy}`;
       near.push(...(cells.get(k) || []));
     }
-    const hit = near.find((b) => meters(a, b) < SAME_SPOT_M);
+    const hit = near.find((b) => meters(a, b) < tolerance);
     if (hit) {
       hit.n += a.n || 1;
       hit.cards = [...new Set([...(hit.cards || []), ...(a.cards || [])])];
@@ -117,22 +166,28 @@ function groupSameSpot(list) {
 
 /**
  * official: records from src/officialAtms.js. bankUz: data/atms.json ({ bank, name, address, lat, lng }).
+ * bankx: data/bankx-atms.json — the national bank-services portal, coordinates included.
  * Returns the map's list and a small report.
  */
-export function mergeAtms(official, bankUz = []) {
+export function mergeAtms(official, bankUz = [], bankx = []) {
   const valid = (a) => Number.isFinite(a.lat) && Number.isFinite(a.lng) && a.lat > 37 && a.lat < 46 && a.lng > 55 && a.lng < 74;
 
-  // Official points whose own data contradicts itself: the address names another region, or one bank puts more than
-  // three different addresses on one spot (Xalq banki files district ATMs at the region centre).
+  // Two coordinate-rich directories. The banks' own list comes first, so its address and source win when both describe
+  // the same ATM; the portal then fills in cards/services and every bank the individual importers do not cover.
+  const primaryRaw = [...official, ...bankx].filter(valid).map((a) => ({ ...a, bank: canonicalBankName(a.bank) }));
+
+  // Points whose own data contradicts itself: the address names another region, or one bank puts more than three
+  // different addresses on one spot (Xalq banki files district ATMs at the region centre).
   const spotAddresses = new Map();
-  for (const a of official) {
+  for (const a of primaryRaw) {
     const k = `${atmBankKey(a.bank)}|${a.lat.toFixed(4)}|${a.lng.toFixed(4)}`;
     if (!spotAddresses.has(k)) spotAddresses.set(k, new Set());
     spotAddresses.get(k).add(a.address);
   }
-  const off = official.filter(valid).map((a) => ({
+  const off = primaryRaw.map((a) => ({
     ...a,
-    approx: farFromNamedRegion(a) || spotAddresses.get(`${atmBankKey(a.bank)}|${a.lat.toFixed(4)}|${a.lng.toFixed(4)}`).size > 3
+    approx: !!(a.approx || coarseCoordinate(a) || farFromNamedRegion(a)
+      || spotAddresses.get(`${atmBankKey(a.bank)}|${a.lat.toFixed(4)}|${a.lng.toFixed(4)}`).size > 3)
   }));
 
   // bank.uz: addresses used five or more times by one bank are a branch / head office placeholder, not the ATM's.
@@ -154,16 +209,20 @@ export function mergeAtms(official, bankUz = []) {
     if (mine.some((o) => meters(a, o) < COVERED_M)) { covered++; continue; }
     const placeholder = addrUse.get(`${atmBankKey(a.bank)}|${a.address}`) >= 5;
     // One spelling per bank on the map: the bank's own ("Xalq banki", not bank.uz's "Xalq Banki").
-    extra.push({ bank: mine[0]?.bank || a.bank, name: null, address: placeholder ? null : a.address, cards: [], lat: a.lat, lng: a.lng, approx: true, source: "bank.uz" });
+    extra.push({ bank: mine[0]?.bank || canonicalBankName(a.bank), name: null, address: placeholder ? null : a.address, cards: [], lat: a.lat, lng: a.lng, approx: true, source: "bank.uz" });
   }
 
-  const atms = groupSameSpot([...off, ...extra]).map(compact);
+  const atms = groupSameSpot([...off, ...extra], CROSS_SOURCE_M).map(compact);
+  const bankxCount = off.filter((a) => a.source === "bankxizmatlari.uz").length;
   const report = {
-    official: off.length,
-    officialApprox: off.filter((a) => a.approx).length,
+    official: official.length,
+    bankx: bankxCount,
+    primary: off.length,
+    primaryApprox: off.filter((a) => a.approx).length,
+    bankxApprox: off.filter((a) => a.source === "bankxizmatlari.uz" && a.approx).length,
     bankUzCovered: covered,
     bankUzAdded: extra.length,
     pins: atms.length
   };
-  return { atms, report };
+  return { atms, report, official: off, extras: extra };
 }
