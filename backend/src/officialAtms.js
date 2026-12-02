@@ -219,12 +219,14 @@ export function kapitalbankAtms(html) {
     });
 }
 
-// Last good Kapitalbank list, committed in the repo. Cloudflare blocks CI runners, so the live read can fail there;
-// the snapshot keeps the bank on the map. Refresh it locally with: npm run refresh:official-atms -- --only=Kapitalbank
-const KAPITAL_SNAPSHOT = join(dirname(fileURLToPath(import.meta.url)), "..", "data", "kapitalbank-atms.json");
-function kapitalbankSnapshot() {
+// Last good list per bank, committed in the repo as data/<bank>-atms.json (e.g. kapitalbank-atms.json). Cloudflare and
+// GitHub's address block some bank sites on CI, so a failed read falls back to the snapshot and the bank stays on the map.
+// Refresh one with: npm run refresh:official-atms -- --only=Kapitalbank (then copy the result into the snapshot file).
+const SNAPSHOT_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "data");
+function bankSnapshot(bank) {
+  const slug = String(bank).toLowerCase().replace(/[^a-z0-9]/g, "");
   try {
-    const { atms } = JSON.parse(readFileSync(KAPITAL_SNAPSHOT, "utf8"));
+    const { atms } = JSON.parse(readFileSync(join(SNAPSHOT_DIR, `${slug}-atms.json`), "utf8"));
     return atms?.length ? atms : null;
   } catch {
     return null;
@@ -241,8 +243,6 @@ const importers = {
       try {
         return kapitalbankAtms(await getWithBrowser(url));
       } catch (browserError) {
-        const snapshot = kapitalbankSnapshot();
-        if (snapshot) return snapshot;
         throw new Error(`${error.message}; browser: ${browserError.message}`);
       }
     }
@@ -431,7 +431,14 @@ export async function fetchOfficialAtms({ only } = {}) {
       all.push(...got);
       report[bank] = { count: got.length };
     } catch (error) {
-      report[bank] = { error: error instanceof Error ? error.message : String(error) };
+      const message = error instanceof Error ? error.message : String(error);
+      const snapshot = bankSnapshot(bank);
+      if (snapshot) {
+        all.push(...snapshot);
+        report[bank] = { count: snapshot.length, snapshot: true, error: message };
+      } else {
+        report[bank] = { error: message };
+      }
     }
   }
   return { atms: all, report };
