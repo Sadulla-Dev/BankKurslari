@@ -244,7 +244,9 @@ adb shell am start -W -n uz.qulaykurs.app.bench/com.example.bankkurslari.MainAct
 
 - **Server lokal kompyuterda ishlaydi** — ilova faqat shu kompyuter bilan bir Wi‑Fi tarmog‘ida ishlaydi. Ommaga chiqarishdan oldin server internetga joylanishi kerak.
 - Android Play Store package nomi (`applicationId`): `uz.qulaykurs.app`. Ichki `namespace` va Kotlin package nomlari `com.example.bankkurslari` bo‘lib qoladi.
-- iOS’da vidjet va fon ogohlantirishlari yo‘q (ogohlantirishlar faqat Android’da fonda ishlaydi).
+- iOS’da vidjet bor, fon ogohlantirishlari yo‘q (ogohlantirishlar faqat Android’da fonda ishlaydi).
+- iOS PostHog: SDK’siz, to‘g‘ridan-to‘g‘ri HTTP (`Analytics.ios.kt`), Android bilan bir xil eventlar; `$lib = qulaykurs-ios`.
+- iOS Info.plist’da ATS istisnosi yo‘q: `USE_LOCAL_SERVER` bilan ishlatish uchun `NSAllowsArbitraryLoads` va `NSLocalNetworkUsageDescription`ni faqat lokal qo‘shing, release’ga kiritmang.
 - Bank kurslari bank.uz saytidan olinadi; tijorat foydalanish uchun manba bilan kelishuv kerak.
 - Tillar: faqat o‘zbek (lotin) va rus; kirill va ingliz hali yo‘q.
 

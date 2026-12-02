@@ -137,8 +137,6 @@ actual val appVersion: String
 @OptIn(kotlin.experimental.ExperimentalNativeApi::class)
 actual fun isDebugBuild(): Boolean = kotlin.native.Platform.isDebugBinary
 
-actual fun analyticsCapture(event: String, props: Map<String, Any>) {}
-
 actual fun shareText(text: String) {
     val vc = topViewController() ?: return
     val sheet = UIActivityViewController(activityItems = listOf(text), applicationActivities = null)
@@ -170,13 +168,24 @@ actual fun launchMapApp(app: MapApp, target: RouteTarget): Boolean {
 
 /* ---------- location ---------- */
 
+/**
+ * The authorization status is read from the delegate's callback (CoreLocation calls it right after the delegate is
+ * set, and on every change) and kept in [status]. Reading `manager.authorizationStatus` directly is a synchronous XPC
+ * call to locationd: on the main thread during the first composition it can block the UI for a long time (seen as a
+ * blank screen that never draws on a freshly booted iOS 26 simulator).
+ */
 private object Location {
     val manager = CLLocationManager()
     private var pending: ((Boolean) -> Unit)? = null
+    @kotlin.concurrent.Volatile
+    private var status: Int = kCLAuthorizationStatusNotDetermined
+    @kotlin.concurrent.Volatile
+    private var known = false
 
     private val delegate = object : NSObject(), CLLocationManagerDelegateProtocol {
         override fun locationManagerDidChangeAuthorization(manager: CLLocationManager) {
-            val status = manager.authorizationStatus
+            status = manager.authorizationStatus
+            known = true
             if (status == kCLAuthorizationStatusNotDetermined) return
             if (granted()) manager.startUpdatingLocation()
             pending?.invoke(granted())
@@ -186,19 +195,17 @@ private object Location {
 
     init {
         manager.delegate = delegate
-        if (granted()) manager.startUpdatingLocation()
     }
 
-    fun granted(): Boolean {
-        val s = manager.authorizationStatus
-        return s == kCLAuthorizationStatusAuthorizedWhenInUse || s == kCLAuthorizationStatusAuthorizedAlways
-    }
+    fun granted(): Boolean =
+        status == kCLAuthorizationStatusAuthorizedWhenInUse || status == kCLAuthorizationStatusAuthorizedAlways
 
     fun request(onResult: (Boolean) -> Unit) {
-        if (manager.authorizationStatus != kCLAuthorizationStatusNotDetermined) {
+        if (known && status != kCLAuthorizationStatusNotDetermined) {
             onResult(granted())
             return
         }
+        // Answered by the delegate: after the dialog, or right away if the status was already decided.
         pending = onResult
         manager.requestWhenInUseAuthorization()
     }

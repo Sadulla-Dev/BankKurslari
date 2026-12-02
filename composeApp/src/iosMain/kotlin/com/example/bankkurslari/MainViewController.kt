@@ -25,5 +25,6 @@ private fun installCrashRecorder() {
 /** Entry point used by the Swift app (iosApp/ContentView.swift). */
 fun MainViewController(): UIViewController {
     installCrashRecorder()
+    initAnalytics()
     return ComposeUIViewController { App() }
 }
