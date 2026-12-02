@@ -379,7 +379,7 @@ function renderConv() {
   setText("bestName", best.bank);
   const nb = nearestBranch(best, S.user);
   setText("bestSub", nb?.km != null ? t.away(kmFmt(nb.km)) + (nb.address ? " · " + cleanAddr(nb.address) : "") : cleanAddr(nb?.address || best.branch?.address));
-  $("bestBank").onclick = () => openSheet(best.bank);
+  $("bestBank").onclick = () => openSheet(best.bank, "best");
   renderVerdict(list);
 }
 /** "Within 0,5%": rounded up, so the claim stays true. */
@@ -412,7 +412,7 @@ function renderVerdict(list) {
   near.hidden = !nb;
   if (nb) {
     near.textContent = t.vdNear(sell, nb.bank.bank, kmFmt(nb.km), Math.abs(nb.bank.rate - best) * S.amount < 0.5 ? "" : group(Math.abs(nb.bank.rate - best) * S.amount));
-    near.onclick = () => openSheet(nb.bank.bank);
+    near.onclick = () => openSheet(nb.bank.bank, "nearest");
   }
 }
 function renderQuick() {
@@ -420,9 +420,16 @@ function renderQuick() {
   $("quick").innerHTML = sets[S.cur].map((v) => `<button type="button" data-v="${v}">${group(v)}</button>`).join("");
 }
 function fitAmount() { const el = $("amount"); el.style.width = Math.max(2, el.value.length + 0.6) + "ch"; }
+let amountTimer = 0;
 function setAmount(v, fromInput) {
   S.amount = Math.max(0, Math.min(1e9, Math.round(v) || 0));
   store.set("amount", String(S.amount));
+  // PostHog gets the settled amount only: typing "1", "10", "100" is one event.
+  clearTimeout(amountTimer);
+  if (S.amount > 0) amountTimer = setTimeout(() => {
+    const best = ranked(S.rates[S.cur])[0];
+    track("amount", { amount: S.amount, currency: S.cur, direction: S.mode, ...(best ? { amount_uzs: Math.round(best.rate * S.amount), best_bank: best.bank } : {}) });
+  }, 1500);
   if (!fromInput) $("amount").value = group(S.amount);
   fitAmount();
   renderConv();
@@ -692,10 +699,17 @@ function renderTable() {
 
 /* ---------- bank sheet ---------- */
 
-async function openSheet(bankName) {
+/** PostHog only: which bank's rate is looked at, for which currency, direction and amount. */
+function track(name, props) { window.qkCapture?.(name, props); }
+
+async function openSheet(bankName, source = "table") {
   const list = ranked(S.rates[S.cur]);
   const bank = list.find((b) => b.bank === bankName);
   if (!bank) return;
+  track("bank_sheet", {
+    bank: bankName, currency: S.cur, direction: S.mode, source, rank: list.indexOf(bank) + 1,
+    is_best: Math.abs(bank.rate - list[0].rate) < 0.005, amount: S.amount, amount_uzs: Math.round(bank.rate * S.amount),
+  });
   S.sheetBank = bankName;
   renderSheet(bank, list);
   $("scrim").hidden = false;
@@ -778,7 +792,7 @@ function renderSheet(bank, list) {
     call.href = telHref(phone);
     call.setAttribute("aria-label", t.call(phone));
     call.title = phone;
-    call.onclick = () => window.qkEvent?.("call");
+    call.onclick = () => window.qkEvent?.("call", { bank: bank.bank, source: "site" });
   }
   $("shReport").onclick = () => {
     const place = { bank: bank.bank, address: target?.address || null, phone: target?.phone || phone || null, lat: target?.lat ?? null, lng: target?.lng ?? null };
@@ -787,6 +801,7 @@ function renderSheet(bank, list) {
   };
   $("shGo").hidden = !target;
   if (target) $("shGo").href = directions(target.lat, target.lng);
+  $("shGo").onclick = () => track("route", { bank: bank.bank, app: "web" });
   $("shShowMap").onclick = (e) => {
     e.preventDefault();
     closeSheet();
@@ -794,6 +809,7 @@ function renderSheet(bank, list) {
     if (location.hash !== "#/xarita") location.hash = "#/xarita"; else focusOnMap();
   };
   $("shShare").onclick = async () => {
+    track("share", { bank: bank.bank, currency: S.cur, direction: S.mode });
     const text = t.share(bank.bank, rateFmt(bank.rate), unit(S.cur, 1));
     try {
       if (navigator.share) await navigator.share({ title: "Qulay Kurs", text, url: "https://qulaykurs.uz" });
@@ -1170,7 +1186,7 @@ function openClusterPopup(cl, bestRate) {
     if (!r) return;
     const { bank } = cl.members[Number(r.dataset.i)];
     closeClusterPopup();
-    openSheet(bank.bank);
+    openSheet(bank.bank, "map");
   });
   const lead = cl.members[0].b;
   clusterPopup = new maplibregl.Popup({ offset: 44, maxWidth: "340px", className: "cp-pop", focusAfterOpen: false })
@@ -1179,7 +1195,7 @@ function openClusterPopup(cl, bestRate) {
 }
 function onClusterTap(cl, bestRate) {
   const map = S.map;
-  if (cl.members.length === 1) return openSheet(cl.members[0].bank.bank);
+  if (cl.members.length === 1) return openSheet(cl.members[0].bank.bank, "map");
   let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
   for (const { b } of cl.members) { w = Math.min(w, b.lng); e = Math.max(e, b.lng); s = Math.min(s, b.lat); n = Math.max(n, b.lat); }
   // Zooming can only help if the members would actually separate before the map's zoom limit.
@@ -1688,9 +1704,11 @@ function bind() {
       const wasGold = S.histGold;
       S.histGold = false;
       if (wasGold && cur.dataset.cur === S.cur) renderHistory();
+      if (cur.dataset.cur !== S.cur) track("currency_select", { currency: cur.dataset.cur, from: S.cur });
       return setCur(cur.dataset.cur);
     }
     const mode = e.target.closest("#modeSeg button, #mapModeSeg button");
+    if (mode && mode.dataset.mode !== S.mode) track("direction_select", { direction: mode.dataset.mode });
     if (mode) return setMode(mode.dataset.mode);
   });
   const amt = $("amount");
