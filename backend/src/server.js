@@ -4,6 +4,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 import { fetchOfficialBranches, weekdaysOnly, WEEKEND_FROM_WEEKLY_LIST_ONLY } from "./officialBranches.js";
+import { fetchOfficialAtms } from "./officialAtms.js";
+import { mergeAtms } from "./atmMerge.js";
 
 // DATA_DIR may point elsewhere (the static-site builder keeps state in a temp dir); static datasets stay in the repo.
 const REPO_DATA_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "data");
@@ -808,6 +810,31 @@ async function getOfficialBranches({ force = false } = {}) {
   return officialMem.branches;
 }
 
+/* ---------- official ATM lists (bank websites), refreshed with every full build, kept on disk ---------- */
+
+const OFFICIAL_ATMS_FILE = join(DATA_DIR, "official-atms.json");
+const OFFICIAL_ATMS_TTL_MS = 20 * 60 * 60 * 1000;
+let officialAtmsMem = null;
+
+async function getOfficialAtms({ force = false } = {}) {
+  if (!officialAtmsMem) {
+    try {
+      officialAtmsMem = JSON.parse(await readFile(OFFICIAL_ATMS_FILE, "utf8"));
+    } catch {
+      officialAtmsMem = null;
+    }
+  }
+  if (!force && officialAtmsMem && Date.now() - officialAtmsMem.fetchedAt < OFFICIAL_ATMS_TTL_MS) return officialAtmsMem.atms;
+  const { atms, report } = await fetchOfficialAtms();
+  console.log("Official ATMs:", Object.entries(report).map(([b, r]) => `${b}=${r.count ?? "ERR " + r.error}`).join(", "));
+  // A bank whose importer failed this time keeps its previous list.
+  const okBanks = new Set(Object.entries(report).filter(([, r]) => r.count > 0).map(([b]) => b));
+  const kept = (officialAtmsMem?.atms || []).filter((a) => !okBanks.has(a.bank));
+  officialAtmsMem = { fetchedAt: okBanks.size ? Date.now() : officialAtmsMem?.fetchedAt || 0, report, atms: [...kept, ...atms] };
+  await writeFile(OFFICIAL_ATMS_FILE, JSON.stringify(officialAtmsMem)).catch((e) => console.error("Official ATMs save:", e.message));
+  return officialAtmsMem.atms;
+}
+
 /** Official entries take precedence at the same site; distinct nearby branches remain in the dataset. */
 function mergeOfficial(base, official) {
   if (!official?.length) return base;
@@ -1070,11 +1097,17 @@ async function getAtms({ force = false } = {}) {
     return cachedAtms.atms;
   }
 
-  // Prefer the pre-scraped bank.uz ATM dataset (full coverage, offline, free).
+  // The banks' own ATM lists, with the old bank.uz scrape filling the banks and spots they leave out (src/atmMerge.js).
   const staticAtms = await loadStatic("atms.json");
-  if (staticAtms && staticAtms.length) {
-    cachedAtms = { cachedAt: Date.now(), atms: staticAtms };
-    return staticAtms;
+  const official = await getOfficialAtms({ force }).catch((error) => {
+    console.error("Official ATMs failed:", error.message);
+    return [];
+  });
+  if (official.length || staticAtms?.length) {
+    const { atms, report } = mergeAtms(official, staticAtms || []);
+    console.log("ATMs:", JSON.stringify(report));
+    cachedAtms = { cachedAt: Date.now(), atms };
+    return atms;
   }
 
   // Overpass: ATM nodes plus banks that host an ATM, inside the Tashkent bbox.
