@@ -109,6 +109,75 @@ export function farFromNamedRegion(a) {
   return meters(a, { lat, lng }) > km * 1000;
 }
 
+/* ---------- placeholder spots: where a list files ATMs whose place it does not know ---------- */
+
+// Cyrillic -> Latin, close enough to compare place names ("Ғиждувон" and "G‘ijduvon" are one town).
+const CYR = { а: "a", б: "b", в: "v", г: "g", ғ: "g", д: "d", е: "e", ё: "yo", ж: "j", з: "z", и: "i", й: "y", к: "k", қ: "q",
+  л: "l", м: "m", н: "n", о: "o", ў: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "x", ҳ: "h", ц: "s", ч: "ch",
+  ш: "sh", щ: "sh", ъ: "", ы: "i", ь: "", э: "e", ю: "yu", я: "ya" };
+const placeKey = (word) => [...word.toLowerCase()].map((c) => CYR[c] ?? c).join("")
+  .replace(/[^a-z]/g, "").replace(/x/g, "h").replace(/kh/g, "h").replace(/q/g, "k").replace(/(.)\1+/g, "$1");
+
+/**
+ * The towns and districts an address names: the word before "tumani", "shahri", "sh.", "туман" and the like
+ * ("Zomin tumani" -> zomin, "Jizzax shahri" -> jizzah). Regions ("viloyati") are left out: a region centre is not a place.
+ */
+export function addressPlaces(address) {
+  const out = new Set();
+  const re = /([\p{L}'‘’ʼ`-]{3,})\s*(?:tumani|tuman|tum\.|t\.|shahri|shahar|shaxri|shaxar|shahrida|sh\.|туман\p{L}*|т\.|шаҳри|шахри|шаҳар|шахар|ш\.)(?![\p{L}])/giu;
+  for (const m of String(address || "").matchAll(re)) {
+    const k = placeKey(m[1]);
+    if (k.length >= 3 && !/^(viloyat|toshkentviloyat)$/.test(k)) out.add(k);
+  }
+  return out;
+}
+
+// Portal and list fallbacks: one point given to many banks' ATMs whose place is unknown (the portal files them at
+// Amir Temur square in Tashkent), or a coordinate with fewer than two decimals (40, 64 is a field in Navoiy region).
+const DUMP_MIN_BANKS = 3;
+const DUMP_MIN_ADDRESSES = 10;
+
+/**
+ * Which records of the coordinate-rich lists stand where they do not belong; they are left off the map.
+ *  - a dump: one exact spot holding many banks and many different addresses, or a coordinate coarser than ~1 km;
+ *  - a bank's spot whose addresses name different towns: a branch or region office the bank files its ATMs at.
+ *    The records naming the town most of them name stay (the office is in it); the rest go. With no clear majority
+ *    the whole spot goes.
+ */
+export function placeholderRecords(list) {
+  const drop = new Set();
+  const spot = (a) => `${a.lat.toFixed(4)}|${a.lng.toFixed(4)}`;
+  const bySpot = new Map();
+  for (const a of list) {
+    if (Math.min(decimals(a.lat), decimals(a.lng)) < 2) { drop.add(a); continue; }
+    const k = spot(a);
+    if (!bySpot.has(k)) bySpot.set(k, []);
+    bySpot.get(k).push(a);
+  }
+  for (const recs of bySpot.values()) {
+    const banks = new Set(recs.map((a) => atmBankKey(a.bank)));
+    const addresses = new Set(recs.map((a) => String(a.address || "").trim().toLowerCase()));
+    if (banks.size >= DUMP_MIN_BANKS && addresses.size >= DUMP_MIN_ADDRESSES) { recs.forEach((a) => drop.add(a)); continue; }
+    for (const bank of banks) {
+      const mine = recs.filter((a) => atmBankKey(a.bank) === bank);
+      const places = mine.map((a) => addressPlaces(a.address));
+      if (new Set(places.flatMap((ps) => [...ps])).size < 2) continue;
+      // This spot files ATMs of several towns. One whose address names another region is wrong wherever it
+      // stands, so it goes first and has no vote: a Qarshi office filing Farg‘ona ATMs keeps its Qarshi ones.
+      const voters = [];
+      mine.forEach((a, i) => (farFromNamedRegion(a) ? drop.add(a) : voters.push(i)));
+      const named = new Map();
+      voters.forEach((i) => places[i].forEach((p) => named.set(p, (named.get(p) || 0) + 1)));
+      if (named.size < 2) continue;
+      const [top, topCount] = [...named].sort((x, y) => y[1] - x[1])[0];
+      const naming = voters.filter((i) => places[i].size).length;
+      const clear = topCount * 2 > naming;
+      voters.forEach((i) => { if (!clear || (places[i].size && !places[i].has(top))) drop.add(mine[i]); });
+    }
+  }
+  return drop;
+}
+
 /* ---------- merge ---------- */
 
 const SAME_SPOT_M = 15;      // same source, same bank, closer than this: one pin
@@ -174,7 +243,10 @@ export function mergeAtms(official, bankUz = [], bankx = []) {
 
   // Two coordinate-rich directories. The banks' own list comes first, so its address and source win when both describe
   // the same ATM; the portal then fills in cards/services and every bank the individual importers do not cover.
-  const primaryRaw = [...official, ...bankx].filter(valid).map((a) => ({ ...a, bank: canonicalBankName(a.bank) }));
+  const allPrimary = [...official, ...bankx].filter(valid).map((a) => ({ ...a, bank: canonicalBankName(a.bank) }));
+  // Records filed at a placeholder spot are left out: a wrong pin is worse than none (placeholderRecords).
+  const placeholders = placeholderRecords(allPrimary);
+  const primaryRaw = allPrimary.filter((a) => !placeholders.has(a));
 
   // Points whose own data contradicts itself: the address names another region, or one bank puts more than three
   // different addresses on one spot (Xalq banki files district ATMs at the region centre).
@@ -218,6 +290,7 @@ export function mergeAtms(official, bankUz = [], bankx = []) {
     official: official.length,
     bankx: bankxCount,
     primary: off.length,
+    placeholdersDropped: placeholders.size,
     primaryApprox: off.filter((a) => a.approx).length,
     bankxApprox: off.filter((a) => a.source === "bankxizmatlari.uz" && a.approx).length,
     bankUzCovered: covered,
