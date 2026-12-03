@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fetchOfficialBranches, weekdaysOnly, WEEKEND_FROM_WEEKLY_LIST_ONLY } from "./officialBranches.js";
 import { fetchOfficialAtms } from "./officialAtms.js";
 import { mergeAtms } from "./atmMerge.js";
+import { once } from "./once.js";
 
 // DATA_DIR may point elsewhere (the static-site builder keeps state in a temp dir); static datasets stay in the repo.
 const REPO_DATA_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "data");
@@ -857,7 +858,18 @@ function mergeOfficial(base, official) {
   return [...rest, ...official];
 }
 
-async function getBranches({ force = false } = {}) {
+/**
+ * One rebuild at a time, and never a client waiting for it when an older list exists: a list past its age is
+ * answered at once while it rebuilds behind. Only the very first call after a start waits (a cold build took 23 s).
+ */
+function getBranches({ force = false } = {}) {
+  if (!force && cachedBranches && Date.now() - cachedBranches.cachedAt >= ATM_CACHE_TTL_MS) {
+    once("branches", () => buildBranches({ force: true })).catch((error) => console.error("Branch refresh failed:", error.message));
+    return Promise.resolve(cachedBranches.branches);
+  }
+  return once("branches", () => buildBranches({ force }));
+}
+async function buildBranches({ force = false } = {}) {
   if (!force && cachedBranches && Date.now() - cachedBranches.cachedAt < ATM_CACHE_TTL_MS) {
     return cachedBranches.branches;
   }
@@ -1092,7 +1104,15 @@ out center;`;
     });
 }
 
-async function getAtms({ force = false } = {}) {
+/** Same rule as getBranches: one rebuild at a time, an older list is answered at once while it rebuilds behind. */
+function getAtms({ force = false } = {}) {
+  if (!force && cachedAtms && Date.now() - cachedAtms.cachedAt >= ATM_CACHE_TTL_MS) {
+    once("atms", () => buildAtms({ force: true })).catch((error) => console.error("ATM refresh failed:", error.message));
+    return Promise.resolve(cachedAtms.atms);
+  }
+  return once("atms", () => buildAtms({ force }));
+}
+async function buildAtms({ force = false } = {}) {
   if (!force && cachedAtms && Date.now() - cachedAtms.cachedAt < ATM_CACHE_TTL_MS) {
     return cachedAtms.atms;
   }
