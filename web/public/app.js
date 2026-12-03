@@ -973,6 +973,17 @@ function setDelta(el, d, upIsGood) {
 let mapReady = null;
 let mapRenderFrame = 0;
 let mapDarkMode = null;
+/**
+ * map.resize() always fires movestart, move, resize and moveend, and reallocates the canvas, even when the size
+ * did not change. Called from the map's own "resize" handler it was a loop: ~60 full map redraws a second at
+ * idle, with no input at all, which is what made the map heavy and every zoom and pan lag. So resize only when
+ * the container really changed size (it was hidden, or the window or layout changed).
+ */
+function syncMapSize(map) {
+  const box = map.getContainer();
+  // MapLibre falls back to 400x300 for a container that has no size yet (hidden).
+  if ((box.clientWidth || 400) !== map.transform.width || (box.clientHeight || 300) !== map.transform.height) map.resize();
+}
 function scheduleMapRender() {
   if (mapRenderFrame) return;
   mapRenderFrame = requestAnimationFrame(() => {
@@ -981,13 +992,13 @@ function scheduleMapRender() {
     // tile/source update. In Dia, isStyleLoaded() can remain false after the
     // map is visible, leaving the map blank until the next moveend (zoom/pan).
     if (S.view !== "map" || !S.map) return;
-    S.map.resize();
+    syncMapSize(S.map);
     renderMap();
   });
 }
 function renderMapWhenReady() {
   if (S.view !== "map" || !S.map) return;
-  S.map.resize();
+  syncMapSize(S.map);
   renderMap();
 }
 function refreshMapData() {
