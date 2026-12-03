@@ -8,7 +8,8 @@ const CURS = ["USD", "EUR", "RUB"];
 const MAX_MAP_CANDS = 5000; // hard cap on candidates before the project+cluster pass (linear, via a screen-space grid)
 const MAP_STYLES = { light: "https://tiles.openfreemap.org/styles/positron", dark: "https://tiles.openfreemap.org/styles/dark" };
 // Map tunables, all on by default. warm: get the map library ready before the Map tab is opened (warmMap).
-const MAP_TUNE = { warm: true };
+// liveMs: how often (ms, at most) the pins are rebuilt while the map moves; 0 = only when it stops.
+const MAP_TUNE = { warm: true, liveMs: 200 };
 // Hamyon (#/hamyon, wallet.js) is built but not released yet: false hides its nav link and route and the Kurs nudge.
 // build.mjs has the same switch for the pre-rendered pages. The currency-to-currency entry under the converter stays.
 const WALLET_ON = false;
@@ -56,7 +57,7 @@ const S = {
 };
 const L = () => T[S.lang];
 const $ = (id) => document.getElementById(id);
-const setText = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+const setText = (id, v) => { const el = $(id); if (el && el.textContent !== String(v)) el.textContent = v; };
 
 /* ---------- formatting ---------- */
 
@@ -1129,18 +1130,29 @@ function ensureMap() {
       S.map = map;
       bindAtmEvents(map);
       mapDarkMode = S.dark;
-      // Coalesced: a mouse-wheel zoom fires one moveend per tick, and with a large branch dataset each
-      // render rebuilds up to 150 DOM markers — running that for every tick in a fast scroll backs up
-      // the main thread into a visible freeze. Only the last moveend in a burst actually renders.
-      let moveendTimer = null;
+      // The pins are DOM elements for the area the map showed when they were last built, so they must follow the
+      // map: a zoom takes over a second and a pan can fling, and rendering only when it stopped left the map
+      // without pins (or with the old ones) for that whole time. So: render while it moves, at most every
+      // MAP_TUNE.liveMs and never faster than 6x what the last render cost (a weak device backs off by itself),
+      // and once more as soon as it stops. A burst of wheel ticks is still one render per interval, not one per tick.
+      let pinTimer = 0, pinCost = 0;
+      const renderPins = () => {
+        pinTimer = 0;
+        const t0 = performance.now();
+        renderMap();
+        pinCost = performance.now() - t0;
+      };
       // While the map moves, the pills drop their blurred shadow and hover animation (style.css): 150 moving
       // shadows are what a weak GPU feels during a zoom or pan.
       const box = map.getContainer();
       map.on("movestart", () => box.classList.add("moving"));
-      map.on("moveend", () => box.classList.remove("moving"));
+      map.on("move", () => {
+        if (!pinTimer && MAP_TUNE.liveMs > 0) pinTimer = setTimeout(renderPins, Math.max(MAP_TUNE.liveMs, pinCost * 6));
+      });
       map.on("moveend", () => {
-        clearTimeout(moveendTimer);
-        moveendTimer = setTimeout(renderMap, 80);
+        box.classList.remove("moving");
+        clearTimeout(pinTimer);
+        pinTimer = setTimeout(renderPins, 0);
       });
       map.on("resize", scheduleMapRender);
       // Render once after MapLibre settles its first visible viewport too. The
@@ -1322,10 +1334,11 @@ function renderMap() {
   // Pins are DOM elements that MapLibre moves on every frame of a zoom or pan, so their number is what a phone
   // feels. Cap them by the map's area (about one pill per 110x60 px), and keep every pin that did not change:
   // a render after a small pan or zoom then touches a handful of elements instead of rebuilding them all.
-  const box = map.getContainer().getBoundingClientRect();
-  const cap = Math.max(24, Math.min(MAX_MAP_PINS, Math.round((box.width * box.height) / (110 * 60))));
+  // The map's own size, not getBoundingClientRect(): that forces a layout, and this now runs while the map moves.
+  const cap = Math.max(24, Math.min(MAX_MAP_PINS, Math.round((map.transform.width * map.transform.height) / (110 * 60))));
   const prev = S.pinByKey || new Map();
   const next = new Map();
+  const fresh = [];
   for (const cl of clusters) {
     if (next.size >= cap) break;
     const { bank, b } = cl.members[0];
@@ -1335,14 +1348,33 @@ function renderMap() {
     // The group size is not part of the key: a zoom that changes it rewrites the pill in place.
     const key = `${bank.bank}|${b.lat},${b.lng}|${cls}|${bank.rate}|${S.lang}`;
     if (next.has(key)) continue;
-    let m = prev.get(key);
-    if (m) { prev.delete(key); if (m._n !== n) fillPin(m, bank, n, cls, t); }
-    else m = makePin(map, bank, b, n, cls, t, bank.rate === bestRate || hl);
-    m._cl = cl;
-    m._best = bestRate;
-    next.set(key, m);
+    const m = prev.get(key);
+    if (m) {
+      prev.delete(key);
+      if (m._n !== n) fillPin(m, bank, n, cls, t);
+      m._cl = cl;
+      m._best = bestRate;
+      next.set(key, m);
+    } else {
+      next.set(key, null); // holds its place under the cap until it gets an element below
+      fresh.push({ key, cl, bank, b, n, cls, top: bank.rate === bestRate || hl });
+    }
   }
-  prev.forEach((m) => m.remove());
+  // Pins that left the view lend their element to the ones that came in: moving and rewriting a pill costs far
+  // less than building a new one with its listeners, and a zoom swaps many of them (it ran 2x more of both).
+  const spare = [...prev.values()];
+  for (const f of fresh) {
+    let m = spare.pop();
+    if (m) {
+      m.setLngLat([f.b.lng, f.b.lat]);
+      fillPin(m, f.bank, f.n, f.cls, t);
+      m.getElement().style.zIndex = f.top ? 3 : "";
+    } else m = makePin(map, f.bank, f.b, f.n, f.cls, t, f.top);
+    m._cl = f.cl;
+    m._best = bestRate;
+    next.set(f.key, m);
+  }
+  spare.forEach((m) => m.remove());
   S.pinByKey = next;
   S.markers = [...next.values()];
 
@@ -1366,10 +1398,12 @@ function renderMap() {
   }).join("");
   S.sideListKey = listKey;
   // Phones show the first SIDE_PREVIEW banks; the button under them opens the whole list (style.css hides the rest).
+  // Everything below writes the page only when its text changed: this runs while the map moves, and an unchanged
+  // write still costs a style recalculation.
   const shownN = $("sideList").children.length, sideMore = $("sideMore");
   $("sideList").classList.toggle("cut", !S.sideAll);
   sideMore.hidden = shownN <= SIDE_PREVIEW;
-  sideMore.textContent = S.sideAll ? t.sideLess : t.sideMore(shownN);
+  setText("sideMore", S.sideAll ? t.sideLess : t.sideMore(shownN));
 
   const chip = $("mapOnly");
   chip.hidden = !S.only;
@@ -1381,7 +1415,10 @@ function renderMap() {
   if (!top) { card.hidden = true; return; }
   const nb = nearestBranch(top, ref, only);
   card.hidden = false;
-  $("mcBadge").outerHTML = badgeHTML(top.bank).replace("class=\"badge", "id=\"mcBadge\" class=\"badge");
+  if (S.cardBank !== top.bank) {
+    S.cardBank = top.bank;
+    $("mcBadge").outerHTML = badgeHTML(top.bank).replace("class=\"badge", "id=\"mcBadge\" class=\"badge");
+  }
   setText("mcName", top.bank);
   setText("mcSub", t.mapBest(group(S.amount), unit(S.cur, S.amount)) + (S.user && nb ? ", " + t.km(kmFmt(distKm(S.user, [nb.lat, nb.lng]))) : ""));
   $("mcGo").href = nb ? directions(nb.lat, nb.lng) : "#";

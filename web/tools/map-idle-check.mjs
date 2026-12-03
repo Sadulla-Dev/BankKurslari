@@ -1,5 +1,6 @@
-// Guards against the map redrawing by itself: opens the map, touches nothing for 3 s and counts MapLibre's
-// "render" events. A healthy idle map draws nothing; the resize loop of Dec 2026 drew ~60 frames a second.
+// Two guards for the map. 1) Idle: opens the map, touches nothing for 3 s and counts MapLibre's "render" events. A
+// healthy idle map draws nothing; the resize loop of Dec 2026 drew ~60 frames a second. 2) Pins follow the map: zooms
+// with the wheel and checks that most pins do not sit outside the view for long while it moves.
 //
 //   node tools/map-idle-check.mjs [url]       default https://qulaykurs.uz/#/xarita; for a local build serve ./public
 //                                             (or ./dist) and pass http://localhost:PORT/#/xarita
@@ -14,6 +15,7 @@ import { join } from "node:path";
 
 const url = process.argv[2] || "https://qulaykurs.uz/#/xarita";
 const MAX_IDLE_FRAMES = 2;
+const MAX_STALE_MS = 250;
 const candidates = [
   process.env.CHROME,
   "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -55,6 +57,21 @@ try {
   const frames = await run("window.__idle");
   console.log(`pins ${pins}, frames drawn in 3 s without any input: ${frames} (allowed ${MAX_IDLE_FRAMES})`);
   if (frames > MAX_IDLE_FRAMES) { console.error("FAIL: the idle map keeps redrawing (see syncMapSize in public/app.js)"); done(1); }
+  // Second guard: the pins must follow the map while it zooms. They were once rebuilt only when the map stopped, so for
+  // the whole 1.4 s zoom animation (and a bit longer) most pins sat outside the view and the map looked empty.
+  const box = JSON.parse(await run("JSON.stringify(document.getElementById('mapgl').getBoundingClientRect())"));
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  for (let i = 0; i < 10; i++) { await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: cx, y: cy, deltaX: 0, deltaY: -100 }); await sleep(30); }
+  let worst = 0, run_ = 0, stoppedFor = 0;
+  for (let t = 0; t < 60 && stoppedFor < 10; t++) { // every 100 ms until the map has been still for 1 s
+    await sleep(100);
+    const s = JSON.parse(await run("(()=>{const bb=S.map.getBounds();let off=0,n=0;for(const p of S.markers||[]){n++;if(!bb.contains(p.getLngLat()))off++}return JSON.stringify({n,off,moving:S.map.isMoving()})})()"));
+    run_ = s.n >= 5 && s.off / s.n > 0.5 ? run_ + 100 : 0;
+    worst = Math.max(worst, run_);
+    stoppedFor = s.moving ? 0 : stoppedFor + 1;
+  }
+  console.log(`most of the pins outside the view for at most ${worst} ms while zooming (allowed ${MAX_STALE_MS})`);
+  if (worst > MAX_STALE_MS) { console.error("FAIL: pins do not follow the map while it moves (see the 'move' handler in public/app.js)"); done(1); }
   console.log("OK");
   done(0);
 } catch (error) {
