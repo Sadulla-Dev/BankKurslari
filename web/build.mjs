@@ -38,8 +38,10 @@ const VERSION = await (async () => {
 })();
 // The key file public/<key>.txt proves to IndexNow (Yandex, Bing) that address lists come from this site. Not a secret.
 const INDEXNOW_KEY = "00ece51a0affd5c9f0edc23507e252e0";
+// Each variable may hold several codes, comma-separated: one per account that owns the site in that console.
 const VERIFY = [["google-site-verification", process.env.GOOGLE_SITE_VERIFICATION], ["yandex-verification", process.env.YANDEX_VERIFICATION]]
-  .filter(([, v]) => /^[\w-]{8,100}$/.test(v || "")).map(([name, v]) => `<meta name="${name}" content="${v}">`).join("\n");
+  .flatMap(([name, v]) => String(v || "").split(",").map((code) => [name, code.trim()]))
+  .filter(([, v]) => /^[\w-]{8,100}$/.test(v)).map(([name, v]) => `<meta name="${name}" content="${v}">`).join("\n");
 
 /* ---------- shared with the browser app ---------- */
 
