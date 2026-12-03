@@ -43,8 +43,15 @@ data class Atm(
     val usd: Boolean = false,
     val fx: Boolean = false,
     val count: Int = 1,
-    val approx: Boolean = false
+    val approx: Boolean = false,
+    val fee: AtmFee? = null
 )
+
+/**
+ * The bank's fee, in percent of the amount, for topping up a card with cash at its own ATMs (backend data/atm-cashin-fees.json):
+ * [own] for the bank's own cards, [other] for other Uzbek banks' cards; null when the bank does not say.
+ */
+data class AtmFee(val own: Double?, val other: Double?)
 
 data class OsmBranch(val bank: String, val name: String, val address: String?, val hours: String?, val lat: Double, val lng: Double, val phone: String? = null)
 

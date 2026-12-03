@@ -217,7 +217,7 @@ if (mode === "full") {
   });
   await step("atms", async () => {
     const atms = await api.getAtms({ force: true });
-    await put("api/atms.json", { updatedAt: now(), count: atms.length, atms });
+    await put("api/atms.json", { updatedAt: now(), count: atms.length, atms, fees: await api.atmFees() });
   });
 }
 

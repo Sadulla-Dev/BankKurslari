@@ -785,6 +785,9 @@ body.v-map .foot, body.v-map .seo-copy { display: none; }
 .atm-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
 .atm-tags span { padding: 3px 9px; border-radius: 999px; background: var(--fill); color: var(--ink-2); font-size: 12px; line-height: 1.5; }
 .atm-pop .atm-go { align-self: flex-start; margin-top: 8px; }
+.atm-fee { display: flex; flex-direction: column; gap: 1px; margin-top: 4px; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+.atm-fee small { font-size: 12px; }
+.atm-fee b { color: var(--ink); font-weight: 600; }
 /* Several ATMs at one spot: one entry each, scrolling past a few. */
 .atm-list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 260px; overflow-y: auto; }
 .atm-list li { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); }

@@ -26,6 +26,26 @@ class AtmParseTest {
     }
 
     @Test
+    fun attachesTheBanksTopUpFee() {
+        val body = """{"atms":[
+            {"bank":"MKBank","lat":41.3,"lng":69.2},
+            {"bank":"Kapitalbank","lat":41.3,"lng":69.2},
+            {"bank":"Mybank","lat":41.3,"lng":69.2}
+        ],"fees":{"MKBank":{"own":1,"other":3,"level":"call"},"Kapitalbank":{"own":0,"other":null},"Garant bank":{"own":null,"other":null}}}"""
+        val (mk, kap, my) = parseAtms(body)
+        assertEquals(AtmFee(1.0, 3.0), mk.fee)
+        assertEquals(AtmFee(0.0, null), kap.fee)
+        assertEquals(null, my.fee)
+    }
+
+    @Test
+    fun feePercentFormat() {
+        assertEquals("0,5%", atmFeePct(0.5, Lang.UZ))
+        assertEquals("0.5%", atmFeePct(0.5, Lang.EN))
+        assertEquals("1%", atmFeePct(1.0, Lang.RU))
+    }
+
+    @Test
     fun oldPayloadStillParses() {
         val old = """{"atms":[{"bank":"Xalq Banki","name":"Xalq bank","address":"Toshkent","lat":41.3,"lng":69.2}]}"""
         val atm = parseAtms(old).single()

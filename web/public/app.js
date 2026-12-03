@@ -1430,6 +1430,7 @@ const ATM_SRC = "atms";
 const ATM_APPROX = "#8A8F9C";
 let atmOn = false;
 let atmData = null;
+let atmFees = {}; // bank → { own, other } card top-up fee in percent at that bank's ATMs (data/atm-cashin-fees.json)
 let atmSpotList = null; // atmData grouped by place (atmSpots)
 let atmLoading = null;
 let atmEventsBound = false;
@@ -1441,6 +1442,7 @@ function loadAtms() {
   return atmLoading ||= getJSON("/api/atms")
     .then((j) => {
       atmData = (j.atms || []).filter((a) => Number.isFinite(a.lat) && Number.isFinite(a.lng));
+      atmFees = j.fees || {};
       atmSpotList = atmSpots(atmData);
       return atmData;
     })
@@ -1529,7 +1531,16 @@ function mountAtms() {
   }
   setAtmVisible(atmOn);
 }
-/** One ATM's facts: the bank, where, when, what it does. */
+/** The bank's fee for topping up a card with cash at its ATMs: its own cards, then other banks' cards. */
+function atmFeeHTML(a, t) {
+  const f = atmFees[a.bank];
+  if (!f) return "";
+  const pct = (v) => (v === 0 ? t.atmFeeFree : dec(String(v)) + "%");
+  const parts = [[t.atmFeeOwn, f.own], [t.atmFeeOther, f.other]].filter(([, v]) => Number.isFinite(v));
+  if (!parts.length) return "";
+  return `<div class="atm-fee"><small>${esc(t.atmFee)}</small>${parts.map(([k, v]) => `<span>${esc(k)}: <b>${esc(pct(v))}</b></span>`).join("")}</div>`;
+}
+/** One ATM's facts: the bank, where, when, what it does, what topping up a card costs. */
 function atmFactsHTML(a, t) {
   const tags = [
     a.cards?.length ? a.cards.join(" · ") : null,
@@ -1542,6 +1553,7 @@ function atmFactsHTML(a, t) {
     ${a.address ? `<small>${esc(a.address)}</small>` : ""}
     ${a.hours ? `<small>${esc(a.hours)}</small>` : ""}
     ${tags.length ? `<div class="atm-tags">${tags.map((x) => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
+    ${atmFeeHTML(a, t)}
     ${a.n > 1 ? `<small>${esc(t.atmCount(a.n))}</small>` : ""}
     ${a.approx ? `<small class="atm-approx">${esc(t.atmApprox)}</small>` : ""}`;
 }

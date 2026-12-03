@@ -761,6 +761,15 @@ private fun MapInfoSheet(pin: MapPin, weekend: WeekendOpen?, onDismiss: () -> Un
                     if (a.fx) add(pick(lang, "valyuta ayirboshlash", "обмен валюты", "currency exchange"))
                 }
                 if (features.isNotEmpty()) Text(features.joinToString(" · "), style = VsType.Meta, color = VsInk)
+                a.fee?.let { f ->
+                    val pct = { v: Double -> if (v == 0.0) pick(lang, "bepul", "бесплатно", "free") else atmFeePct(v, lang) }
+                    val parts = buildList {
+                        f.own?.let { add(pick(lang, "bank kartasi", "карта банка", "this bank's card") + ": " + pct(it)) }
+                        f.other?.let { add(pick(lang, "boshqa bank kartasi", "карта другого банка", "another bank's card") + ": " + pct(it)) }
+                    }
+                    Text(pick(lang, "Kartani naqd pul bilan toʻldirish", "Пополнение карты наличными", "Topping up a card with cash"), style = VsType.Meta, color = VsInkSoft)
+                    Text(parts.joinToString(" · "), style = VsType.Meta, color = VsInk)
+                }
                 if (a.approx) Text(
                     pick(lang, "Joylashuv taxminiy: bank aniq manzilni eʼlon qilmagan", "Местоположение примерное: банк не публикует точный адрес", "Approximate location: the bank does not publish the exact address"),
                     style = VsType.Meta, color = VsInkSoft
@@ -784,6 +793,12 @@ private fun MapInfoSheet(pin: MapPin, weekend: WeekendOpen?, onDismiss: () -> Un
     if (reporting) ReportSheet(ReportPlace(pin.title, pin.address, pin.phone, pin.lat, pin.lng)) { reporting = false }
 }
 
+
+/** 0.5 -> "0,5%" (",": Uzbek and Russian), 1.0 -> "1%". */
+fun atmFeePct(v: Double, lang: Lang): String {
+    val s = if (v == kotlin.math.floor(v)) v.toLong().toString() else v.toString().trimEnd('0')
+    return (if (lang == Lang.EN) s else s.replace('.', ',')) + "%"
+}
 
 /** The map pin of one ATM spot ([atmSpots]); a spot's pin sits on its first ATM. */
 private fun atmPin(id: String, spot: List<Atm>, user: Pair<Double, Double>?): MapPin {

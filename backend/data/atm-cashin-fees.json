@@ -1,0 +1,238 @@
+{
+  "_note": "Fee for topping up a card with CASH at the bank's OWN ATM, in percent of the amount. 'own' = the bank's own Uzcard/Humo cards, 'other' = other Uzbek banks' Uzcard/Humo cards. null = the source has no such row. 'level': 'tariff' = read from the bank's own tariff document or tariff page; 'weak' = bank page but not clearly the ATM row, or a garbled file; 'call' = told by the bank's call centre, not written anywhere. ADM (deposit machine) and cash-desk prices often differ and are kept in 'notes', not in own/other. Bank keys match the Bank column of atm-master.csv.",
+  "checked": "2026-12-03",
+  "banks": {
+    "Agrobank": {
+      "own": 0,
+      "other": 0.5,
+      "level": "tariff",
+      "date": "2026-11-04",
+      "notes": "ADM: other banks' cards 1%",
+      "source": "https://agrobank.uz/uz/bank-tarifi"
+    },
+    "Aloqabank": {
+      "own": 0,
+      "other": 1,
+      "level": "tariff",
+      "date": "2026-10-26",
+      "notes": "item 4.4 a/b (page updated 26 Oct 2026); other banks' Visa/Mastercard 1.5%",
+      "source": "https://aloqabank.uz/uz/private/tariffs/"
+    },
+    "Ipak Yuli Bank": {
+      "own": 0,
+      "other": 1,
+      "level": "tariff",
+      "date": "2026-02-01",
+      "notes": "section 5, items 3.4-3.5",
+      "source": "https://api.ipakyulibank.uz/uploads/block_item/697c5ec6b0a49.pdf"
+    },
+    "Asakabank": {
+      "own": 0,
+      "other": 1,
+      "level": "tariff",
+      "date": "2026-10-15",
+      "notes": "item 1.16; ADM: other banks' cards 1.5%",
+      "source": "https://astatic.asakabank.uz/media/asaka_site/%D0%A2%D0%B0%D1%80%D0%B8%D1%84_%D0%A3%D0%B7%D0%B1_15.10.2026_1.pdf"
+    },
+    "Xalq banki": {
+      "own": 0,
+      "other": 1,
+      "level": "tariff",
+      "date": "2026-08",
+      "notes": "section 6, item 1.3; ADM the same",
+      "source": "https://xb.uz/page/bank-tarifi"
+    },
+    "Turon bank": {
+      "own": 0,
+      "other": 1,
+      "level": "tariff",
+      "date": "2026-05-12",
+      "notes": "item 3.4 covers HUMO cards only; no Uzcard row",
+      "source": "https://turonbank.uz/upload/iblock/368/2em3p0hf1je11eqqnwzqyl277o5w8gbz/tarif_fiz_uz_12.05..xlsx"
+    },
+    "Hamkorbank": {
+      "own": 0,
+      "other": 1,
+      "level": "tariff",
+      "date": "2026-11-16",
+      "notes": "item 1.4; ADM: other banks' cards 1.5%",
+      "source": "https://hamkorbank.uz/assets/docs/general-tariffs/general-tariffs-individuals-2026-11-16-ru.pdf"
+    },
+    "Ipoteka bank": {
+      "own": 0,
+      "other": 2,
+      "level": "tariff",
+      "date": "2026-11-01",
+      "notes": "item 8",
+      "source": "https://ipotekabank.uz/about/rates/"
+    },
+    "Trastbank": {
+      "own": 0.5,
+      "other": 1,
+      "level": "tariff",
+      "date": "2026-11-03",
+      "notes": "own cards at the cash desk are free",
+      "source": "https://trastbank.uz/uz/private/tariffs/individuals/"
+    },
+    "O‘zbekiston Milliy banki": {
+      "own": 1,
+      "other": 1,
+      "level": "tariff",
+      "date": null,
+      "notes": "item 2.22: any so'm card topped up with cash at NBU ATMs 1%; item 2.11: other banks' Uzcard/Humo via ADM 1%",
+      "source": "https://nbu.uz/ru/fizicheskim-litsam-tarify"
+    },
+    "Infinbank": {
+      "own": 1,
+      "other": 1,
+      "level": "tariff",
+      "date": null,
+      "notes": "one row for cards of any bank",
+      "source": "https://www.infinbank.com/uz/private/tariffs/"
+    },
+    "Orient Finans Bank": {
+      "own": 0.5,
+      "other": 1,
+      "level": "tariff",
+      "date": "2026-09-01",
+      "notes": "item 37.2",
+      "source": "https://ofb.uz/jismoniy-shaxslar-uchun-tariflar"
+    },
+    "Tenge Bank": {
+      "own": 0,
+      "other": 1,
+      "level": "tariff",
+      "date": "2026-10-02",
+      "notes": "items 16b / 17b",
+      "source": "https://tengebank.uz/ru/tariffs"
+    },
+    "Ziraat Bank": {
+      "own": null,
+      "other": 1,
+      "level": "tariff",
+      "date": "2026-06-24",
+      "notes": "other banks: Uzcard 1%, HUMO 0.5%",
+      "source": "https://ziraatbank.uz/ru/bank-products-and-tariffs"
+    },
+    "UZUM BANK": {
+      "own": 0,
+      "other": 0.5,
+      "level": "tariff",
+      "date": null,
+      "notes": "section 14; Kapitalbank cards 0%; other banks' Visa/Mastercard 0.7%; Uzum cards are also free at Kapitalbank ATMs",
+      "source": "https://uzumbank.uz/uz/tariffs/"
+    },
+    "Kapitalbank": {
+      "own": 0,
+      "other": null,
+      "level": "tariff",
+      "date": "2026-08-07",
+      "notes": "no row for other banks' cards; Uzum cards free per Uzum's tariff",
+      "source": "https://kapitalbank.uz/uz/personal/dokumenty-i-tarify"
+    },
+    "KDB Bank Uzbekiston": {
+      "own": 0,
+      "other": null,
+      "level": "tariff",
+      "date": "2026-07-23",
+      "notes": "item 12.1.14, Uzcard; no other-bank row",
+      "source": "https://kdb.uz/uz/individuals/bank-tariffs"
+    },
+    "AVO bank": {
+      "own": 0,
+      "other": null,
+      "level": "tariff",
+      "date": null,
+      "notes": "item 15.1",
+      "source": "https://docs.avo.uz/AVO_tariffs_uz.pdf"
+    },
+    "Asia Alliance Bank": {
+      "own": null,
+      "other": 1,
+      "level": "tariff",
+      "date": "2026-08-02",
+      "notes": "item 1.2.1",
+      "source": "https://aab.uz/uz/private/tariffs/2763/"
+    },
+    "O‘zsanoatqurilishbank": {
+      "own": 0,
+      "other": 1,
+      "level": "tariff",
+      "date": null,
+      "notes": "tariff page section 'Bankomatlar orqali ko‘rsatiladigan xizmatlar', items 8 and 10; own international cards also free (item 9)",
+      "source": "https://sqb.uz/uz/individuals/tarify-banka-uz/"
+    },
+    "Poytaxt bank": {
+      "own": 0,
+      "other": 1,
+      "level": "call",
+      "date": "2026-11-24",
+      "notes": "other banks' cards 1% from the call centre (2026-12-03); own card 0% from tariff page item 49 (updated 24 Nov 2026, channel not named)",
+      "source": "call centre + https://poytaxtbank.uz/uz/private/tariffs/"
+    },
+    "BRB": {
+      "own": 0,
+      "other": 1,
+      "level": "tariff",
+      "date": "2026-09-10",
+      "notes": "items 21.4 / 21.5; same price at ATMs and ADM",
+      "source": "https://brb.uz/assets/files/tarifs/tarif-umumiy-10.09.2026.pdf"
+    },
+    "APEX BANK": {
+      "own": 1,
+      "other": 1,
+      "level": "tariff",
+      "date": "2026-10-05",
+      "notes": "items 11.6 / 11.7; commission is taken from the deposited amount",
+      "source": "https://www.apexbank.uz/ru/about/tariffs/"
+    },
+    "Garant bank": {
+      "own": null,
+      "other": 1,
+      "level": "weak",
+      "date": "2023-03-23",
+      "notes": "tariff page item 2.4: other banks' Uzcard 1%, HUMO not accepted; tariff dated 2023 (updated 25-03-2024); own-card ATM row unclear in the newer PDF",
+      "source": "https://garantbank.uz/uz/tarify-dlya-fizicheskih-lic-po-obsluzhivaniyu-kart"
+    },
+    "Anorbank": {
+      "own": 0,
+      "other": 1,
+      "level": "tariff",
+      "date": "2026-11-06",
+      "notes": "tariff p.45 'operations at ANORBANK ATMs': top-up lists HUMO cards only (own 0%, other banks 1%); no Uzcard top-up row",
+      "source": "https://www.anorbank.uz/about/documents/#rates"
+    },
+    "Davr bank": {
+      "own": 0.5,
+      "other": 1,
+      "level": "call",
+      "date": "2026-12-03",
+      "notes": "call centre 1284: own Humo/Uzcard 0.5% at older ATMs, 0% at new ATMs; other banks' cards 1% at both. 'own' holds the higher figure.",
+      "source": "call centre 1284"
+    },
+    "Universal bank": {
+      "own": 1,
+      "other": 1,
+      "level": "call",
+      "date": "2026-12-03",
+      "notes": "call centre 1355: 1% for all cards",
+      "source": "call centre 1355"
+    },
+    "Octobank": {
+      "own": 0,
+      "other": 1,
+      "level": "call",
+      "date": "2026-12-03",
+      "notes": "call centre +998 71 202-33-33; own cards 0% matches written tariff item 5.13 (channel not named there); cash withdrawal at Octobank ATMs 1%",
+      "source": "call centre +998 71 202-33-33"
+    },
+    "MKBank": {
+      "own": 1,
+      "other": 3,
+      "level": "call",
+      "date": "2026-12-03",
+      "notes": "call centre 1285: ATMs take cash; other banks' cards go through Paynet, up to 3%. Not in the written tariff.",
+      "source": "call centre 1285"
+    }
+  }
+}

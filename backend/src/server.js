@@ -244,13 +244,20 @@ app.get("/api/gold", async (_request, response) => {
   }
 });
 
+/** Card top-up fees at each bank's own ATMs, by bank (data/atm-cashin-fees.json): { own, other, level, date } in percent. */
+async function atmFees() {
+  const banks = (await loadStatic("atm-cashin-fees.json"))?.banks || {};
+  return Object.fromEntries(Object.entries(banks).map(([bank, f]) => [bank, { own: f.own, other: f.other, level: f.level, date: f.date }]));
+}
+
 app.get("/api/atms", async (_request, response) => {
+  const fees = await atmFees();
   try {
     const atms = await getAtms();
-    response.json({ updatedAt: new Date().toISOString(), count: atms.length, atms });
+    response.json({ updatedAt: new Date().toISOString(), count: atms.length, atms, fees });
   } catch (error) {
     if (cachedAtms) {
-      response.json({ updatedAt: new Date(cachedAtms.cachedAt).toISOString(), count: cachedAtms.atms.length, atms: cachedAtms.atms });
+      response.json({ updatedAt: new Date(cachedAtms.cachedAt).toISOString(), count: cachedAtms.atms.length, atms: cachedAtms.atms, fees });
       return;
     }
     response.status(502).json({
@@ -1227,4 +1234,4 @@ function normalizeBankName(value) {
   return cleanText(value).toLowerCase().replace(/['‘’`]/g, "").replace(/\s+/g, " ");
 }
 
-export { getRatesPayload, buildRatesPayload, getCbuCurrent, getHistory, computeAnalytics, getBranches, getAtms, getGold, getCbuFull, loadBankHistory, recordBankHistory, SUPPORTED, EXTRA_RATES };
+export { getRatesPayload, buildRatesPayload, getCbuCurrent, getHistory, computeAnalytics, getBranches, getAtms, atmFees, getGold, getCbuFull, loadBankHistory, recordBankHistory, SUPPORTED, EXTRA_RATES };

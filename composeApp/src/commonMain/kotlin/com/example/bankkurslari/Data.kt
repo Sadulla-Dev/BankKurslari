@@ -119,8 +119,14 @@ suspend fun fetchAtms(): List<Atm> = withContext(Dispatchers.Default) {
     }
 }
 
-fun parseAtms(body: String): List<Atm> =
-    (parseJsonObject(body).arr("atms") ?: JsonArray(emptyList())).objects().mapNotNull { item ->
+fun parseAtms(body: String): List<Atm> {
+    val root = parseJsonObject(body)
+    // "fees": { bank: { own, other } } — one entry per bank, shared by all of that bank's ATMs.
+    val fees = root.obj("fees")?.mapNotNull { (bank, v) ->
+        val f = v as? JsonObject ?: return@mapNotNull null
+        AtmFee(f.dbl("own"), f.dbl("other")).takeIf { it.own != null || it.other != null }?.let { bank to it }
+    }?.toMap().orEmpty()
+    return (root.arr("atms") ?: JsonArray(emptyList())).objects().mapNotNull { item ->
         val lat = item.dbl("lat") ?: return@mapNotNull null
         val lng = item.dbl("lng") ?: return@mapNotNull null
         Atm(
@@ -137,8 +143,9 @@ fun parseAtms(body: String): List<Atm> =
             fx = item.bool("fx") == true,
             count = item.int("n") ?: 1,
             approx = item.bool("approx") == true
-        )
+        ).let { it.copy(fee = fees[it.bank]) }
     }
+}
 
 suspend fun fetchBranches(): List<OsmBranch> = withContext(Dispatchers.Default) {
     val body = try {
