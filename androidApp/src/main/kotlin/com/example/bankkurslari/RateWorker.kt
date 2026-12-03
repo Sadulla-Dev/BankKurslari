@@ -51,13 +51,23 @@ class RateWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     selectedOk = true
                     val previous = RateService.lastRate(currency) // NaN on first run
                     RateService.saveSnapshot(snapshot)
-                    if (!previous.isNaN() && previous != snapshot.rate) {
-                        // Once a day the CBU publishes a new rate: send the daily summary (rate, best banks, wallet).
+                    // Once a day the CBU publishes a new rate, around midnight. The summary waits for the morning
+                    // (DAILY_HOUR:DAILY_MINUTE, when the Telegram channel posts) instead of waking people at night.
+                    val store = appStore()
+                    if (!previous.isNaN() && previous != snapshot.rate && store.getString(PENDING_KEY).isNullOrEmpty()) {
+                        store.putString(PENDING_KEY, "${snapshot.currency}|$previous")
+                    }
+                    val pending = store.getString(PENDING_KEY).orEmpty().split("|")
+                    // The user switched currency before the morning: that news is about another currency, drop it.
+                    if (pending.size == 2 && pending[0] != snapshot.currency) store.putString(PENDING_KEY, "")
+                    val pendingPrev = if (pending.size == 2 && pending[0] == snapshot.currency) pending[1].toDoubleOrNull() else null
+                    if (pendingPrev != null && isMorning()) {
+                        store.putString(PENDING_KEY, "")
                         val wallet = WalletStore.load().takeIf { WALLET_ENABLED && it.isNotEmpty() }?.let { list ->
                             val quotes = cachedQuotes() + fetchQuotes()
                             walletSummary(list, quotes).takeIf { s -> s.rows.any { it.som != null } }
                         }
-                        notifyDailySummary(ctx, snapshot, previous, payload, wallet)
+                        notifyDailySummary(ctx, snapshot, pendingPrev, payload, wallet)
                     }
                 }
             }
@@ -76,6 +86,15 @@ class RateWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         const val CHANNEL_ID = "rate_updates"
         const val ALERT_CHANNEL_ID = "rate_alerts"
         private const val PERIODIC_NAME = "rate_periodic"
+        private const val PENDING_KEY = "daily_pending" // "USD|12004.5": a new CBU rate not announced yet
+        private const val DAILY_HOUR = 9
+        private const val DAILY_MINUTE = 30
+
+        /** From 09:30 until midnight (Tashkent time on the phone): the daily summary may be posted. */
+        private fun isMorning(): Boolean {
+            val cal = java.util.Calendar.getInstance()
+            return cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE) >= DAILY_HOUR * 60 + DAILY_MINUTE
+        }
         private const val ONE_TIME_NAME = "rate_now"
 
         fun ensureChannel(context: Context) {
