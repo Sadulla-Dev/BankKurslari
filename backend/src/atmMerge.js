@@ -1,6 +1,8 @@
 // One ATM list for the map from three sources (backend/ATM_DATA_SOURCES.md):
 //   - the banks' own lists (src/officialAtms.js): exact address, often hours, cards and services;
 //   - the national bank-services portal (data/bankx-atms.json): every bank, with coordinates and card/service flags;
+//   - the Central Bank register (data/cbu-atms.json): exact coordinates, but last updated in 2023, so it only adds
+//     ATMs no fresher directory has, and only for banks it lists;
 //   - the old bank.uz scrape (data/atms.json): broad, but 69% of its addresses are a branch or head office, not the ATM,
 //     and its points pile up on one spot. It only fills gaps, and every point from it is marked approx.
 // Output records drop empty fields to keep api/atms.json small:
@@ -23,7 +25,10 @@ export const atmBankKey = (name) => {
   if (/sanoatqurilish|^sqb/.test(k)) return "sqb";
   if (/asiaalliance|^aab/.test(k)) return "aab";
   if (/mikrokredit|^mkb/.test(k)) return "mkbank";
-  return k.replace(/bank(i)?$/, "");
+  if (/^ipakyo?u?li/.test(k)) return "ipakyuli"; // the Central Bank register writes "Ipak Yo‘li"
+  if (/^kdb/.test(k)) return "kdbbank";
+  // "Ziraat Bank Uzbekistan", "KDB Bank O‘zbekiston": the country after the name is not part of it.
+  return k.replace(/(o?u?zbekiston|uzbekistan)$/, "").replace(/bank(i)?$/, "");
 };
 
 // One spelling per bank in both the API and the CSV exports.
@@ -236,9 +241,10 @@ function groupSameSpot(list, tolerance = SAME_SPOT_M) {
 /**
  * official: records from src/officialAtms.js. bankUz: data/atms.json ({ bank, name, address, lat, lng }).
  * bankx: data/bankx-atms.json — the national bank-services portal, coordinates included.
+ * cbu: data/cbu-atms.json — the Central Bank register; fills gaps after the two directories, before bank.uz.
  * Returns the map's list and a small report.
  */
-export function mergeAtms(official, bankUz = [], bankx = []) {
+export function mergeAtms(official, bankUz = [], bankx = [], cbu = []) {
   const valid = (a) => Number.isFinite(a.lat) && Number.isFinite(a.lng) && a.lat > 37 && a.lat < 46 && a.lng > 55 && a.lng < 74;
 
   // Two coordinate-rich directories. The banks' own list comes first, so its address and source win when both describe
@@ -262,6 +268,30 @@ export function mergeAtms(official, bankUz = [], bankx = []) {
       || spotAddresses.get(`${atmBankKey(a.bank)}|${a.lat.toFixed(4)}|${a.lng.toFixed(4)}`).size > 3)
   }));
 
+  // Central Bank register: an ATM of the same bank already within COVERED_M is the same machine (or replaced it).
+  const nearMine = (byBank, a, m) => (byBank.get(atmBankKey(a.bank)) || []).some((o) => meters(a, o) < m);
+  const primaryByBank = new Map();
+  for (const a of off) {
+    const k = atmBankKey(a.bank);
+    if (!primaryByBank.has(k)) primaryByBank.set(k, []);
+    primaryByBank.get(k).push(a);
+  }
+  // Only banks the fresher directories know: the register (2023) still lists banks since renamed or closed
+  // (Qishloq qurilish bank, Savdogar, Turkiston, Ravnaq, Madad Invest), and a pin under an old name misleads.
+  const cbuValid = cbu.filter((a) => valid(a) && primaryByBank.has(atmBankKey(a.bank)))
+    .map((a) => ({ ...a, bank: canonicalBankName(a.bank) }));
+  const cbuPlaceholders = placeholderRecords(cbuValid);
+  let cbuCovered = 0;
+  const cbuExtra = [];
+  for (const a of cbuValid) {
+    if (cbuPlaceholders.has(a)) continue;
+    if (nearMine(primaryByBank, a, COVERED_M)) { cbuCovered++; continue; }
+    cbuExtra.push({
+      bank: a.bank, name: null, address: a.address, cards: a.cards || [], cashIn: a.cashIn, fx: a.fx,
+      lat: a.lat, lng: a.lng, approx: !!(coarseCoordinate(a) || farFromNamedRegion(a)), source: "cbu.uz"
+    });
+  }
+
   // bank.uz: addresses used five or more times by one bank are a branch / head office placeholder, not the ATM's.
   const addrUse = new Map();
   for (const a of bankUz) {
@@ -269,7 +299,7 @@ export function mergeAtms(official, bankUz = [], bankx = []) {
     addrUse.set(k, (addrUse.get(k) || 0) + 1);
   }
   const officialByBank = new Map();
-  for (const a of off) {
+  for (const a of [...off, ...cbuExtra]) {
     const k = atmBankKey(a.bank);
     if (!officialByBank.has(k)) officialByBank.set(k, []);
     officialByBank.get(k).push(a);
@@ -284,7 +314,7 @@ export function mergeAtms(official, bankUz = [], bankx = []) {
     extra.push({ bank: mine[0]?.bank || canonicalBankName(a.bank), name: null, address: placeholder ? null : a.address, cards: [], lat: a.lat, lng: a.lng, approx: true, source: "bank.uz" });
   }
 
-  const atms = groupSameSpot([...off, ...extra], CROSS_SOURCE_M).map(compact);
+  const atms = groupSameSpot([...off, ...cbuExtra, ...extra], CROSS_SOURCE_M).map(compact);
   const bankxCount = off.filter((a) => a.source === "bankxizmatlari.uz").length;
   const report = {
     official: official.length,
@@ -293,9 +323,13 @@ export function mergeAtms(official, bankUz = [], bankx = []) {
     placeholdersDropped: placeholders.size,
     primaryApprox: off.filter((a) => a.approx).length,
     bankxApprox: off.filter((a) => a.source === "bankxizmatlari.uz" && a.approx).length,
+    cbu: cbu.length,
+    cbuPlaceholdersDropped: cbuPlaceholders.size,
+    cbuCovered,
+    cbuAdded: cbuExtra.length,
     bankUzCovered: covered,
     bankUzAdded: extra.length,
     pins: atms.length
   };
-  return { atms, report, official: off, extras: extra };
+  return { atms, report, official: off, extras: [...cbuExtra, ...extra] };
 }

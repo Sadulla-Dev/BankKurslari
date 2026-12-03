@@ -1101,12 +1101,13 @@ async function getAtms({ force = false } = {}) {
   // (src/atmMerge.js).
   const staticAtms = await loadStatic("atms.json");
   const bankx = await loadStatic("bankx-atms.json");
+  const cbu = await loadStatic("cbu-atms.json");
   const official = await getOfficialAtms({ force }).catch((error) => {
     console.error("Official ATMs failed:", error.message);
     return [];
   });
   if (official.length || staticAtms?.length || bankx?.atms?.length) {
-    const { atms, report } = mergeAtms(official, staticAtms || [], bankx?.atms || []);
+    const { atms, report } = mergeAtms(official, staticAtms || [], bankx?.atms || [], cbu?.atms || []);
     console.log("ATMs:", JSON.stringify(report));
     cachedAtms = { cachedAt: Date.now(), atms };
     return atms;

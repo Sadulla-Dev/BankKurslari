@@ -18,8 +18,11 @@ try { bankUz = JSON.parse(await readFile(join(DATA_DIR, "atms.json"), "utf8")); 
 let bankx = [];
 try { bankx = JSON.parse(await readFile(join(DATA_DIR, "bankx-atms.json"), "utf8")); } catch { /* optional portal */ }
 const portal = Array.isArray(bankx) ? bankx : bankx.atms || [];
+let cbuFile = [];
+try { cbuFile = JSON.parse(await readFile(join(DATA_DIR, "cbu-atms.json"), "utf8")); } catch { /* optional register */ }
+const cbu = Array.isArray(cbuFile) ? cbuFile : cbuFile.atms || [];
 
-const { atms, report, official: officialMarked, extras } = mergeAtms(official, Array.isArray(bankUz) ? bankUz : [], portal);
+const { atms, report, official: officialMarked, extras } = mergeAtms(official, Array.isArray(bankUz) ? bankUz : [], portal, cbu);
 const sorted = [...atms].sort((a, b) => a.bank.localeCompare(b.bank, "uz") || a.lat - b.lat || a.lng - b.lng);
 const tashkent = sorted.filter(inTashkent);
 

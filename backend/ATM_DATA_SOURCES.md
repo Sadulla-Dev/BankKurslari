@@ -54,6 +54,15 @@ Manba: `https://bankxizmatlari.uz/uz/atms/` (xarita: `?view=map`). Bu banklarnin
 
 Birlashtirishda rasmiy ro‘yxat ustun: bir bankning 30 m ichidagi ikki manba yozuvi bitta pinga tushadi, rasmiy manzil va `source` saqlanadi, portal esa karta/xizmat belgilarini to‘ldiradi. Portal qamramagan banklar (masalan yangi ATMlar) baribir ro‘yxatda qoladi.
 
+## 3-manba: Markaziy bank reestri (cbu.uz) — 26 bank, 4 857 ATM
+
+Manba: `https://cbu.uz/uz/credit-organizations/banks/atm/1384748` (324 sahifa, har bir ATM sahifasida koordinata). Skript: `npm run import:cbu-atms` → `data/cbu-atms.json`.
+
+- Hammasi 2023-yil 5-oktabrda yuklangan, keyin yangilanmagan. Shuning uchun faqat bo‘shliqni to‘ldiradi: shu bankning 300 m ichida boshqa ATM bo‘lmasa qo‘shiladi.
+- Eski nomdagi banklar (Qishloq qurilish bank, Savdogar, Turkiston, Ravnaq, Madad Invest) olinmaydi.
+- Sayt tez so‘ralsa 503 qaytaradi: 3 oqim, har so‘rovdan keyin 1,5 s (`CBU_CONCURRENCY`, `CBU_DELAY_MS`). Sahifalar keshlanadi, qayta ishga tushirsa davom etadi.
+- 2026-12-03 natija: 1 313 ta yangi ATM qo‘shildi, bank.uz’dan olinadigan taxminiy nuqtalar 999 tadan 78 taga tushdi.
+
 ## Rasmiy saytida to‘liq ro‘yxat yo‘q banklar
 
 - **TBC** — `tbcbank.uz/api/v1/locations-map-atms` bo‘sh qaytadi. Bankning o‘z ATMlari yo‘q; `locations-map-caps` da 12 ta xizmat nuqtasi bor. Portalda ham yo‘q.
