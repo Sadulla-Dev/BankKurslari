@@ -330,6 +330,7 @@ p { margin: 0; }
 .side-list { overflow-y: auto; flex: 1; padding: 0 8px 12px; }
 .si { width: 100%; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px; border: 0; background: none; border-radius: 14px; text-align: left; transition: background .12s; }
 .si:hover, .si.on { background: var(--fill); }
+.side-more { display: none; }
 .si b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .si small { display: block; font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .si .r { text-align: right; }
@@ -566,7 +567,10 @@ body.v-map .foot, body.v-map .seo-copy { display: none; }
   .promo .btn, .promo-btns { width: 100%; }
   /* Phones: the map on top, the bank list under it in the page's own scroll (no small inner scroll box). */
   .mapv { grid-template-columns: minmax(0, 1fr); grid-template-rows: 56dvh auto; height: auto; }
-  .side-list { overflow: visible; flex: none; padding-bottom: 24px; }
+  .side-list { overflow: visible; flex: none; padding-bottom: 4px; }
+  /* First 10 banks only (the one picked on the map stays visible); #sideMore opens the rest. */
+  .side-list.cut .si:nth-child(n+11):not(.sel) { display: none; }
+  .side-more:not([hidden]) { display: block; margin: 4px 16px 24px; width: calc(100% - 32px); min-height: 44px; border: 0; border-radius: 12px; background: var(--fill); color: var(--ink); font-size: 15px; font-weight: 600; }
   .map-main { grid-row: 1; }
   .map-side { grid-row: 2; border-right: 0; border-top: 1px solid var(--line); border-radius: 20px 20px 0 0; margin-top: -16px; position: relative; z-index: 6; box-shadow: 0 -8px 24px rgba(28, 29, 34, .08); }
   .map-card { display: none !important; }

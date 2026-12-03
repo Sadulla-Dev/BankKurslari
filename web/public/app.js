@@ -210,6 +210,7 @@ function weekendBanks() {
 }
 const WK_PAGE = { uz: "/dam-olish-kunlari-ishlaydigan-banklar", uzc: "/uzc/dam-olish-kunlari-ishlaydigan-banklar", ru: "/ru/banki-rabotayushchie-v-vykhodnye", en: "/en/banks-open-on-weekends" };
 const WK_PREVIEW = 5;
+const SIDE_PREVIEW = 10; // banks in the map list on phones before "All N banks"
 /** "28–29-noyabr" / "28–29 ноября" / "Nov 28–29". */
 function wkRange([a, b]) {
   const [, m1, d1] = a.split("-").map(Number), [, m2, d2] = b.split("-").map(Number), M = MONTHS[S.lang];
@@ -1313,6 +1314,11 @@ function renderMap() {
     </button>`;
   }).join("");
   S.sideListKey = listKey;
+  // Phones show the first SIDE_PREVIEW banks; the button under them opens the whole list (style.css hides the rest).
+  const shownN = $("sideList").children.length, sideMore = $("sideMore");
+  $("sideList").classList.toggle("cut", !S.sideAll);
+  sideMore.hidden = shownN <= SIDE_PREVIEW;
+  sideMore.textContent = S.sideAll ? t.sideLess : t.sideMore(shownN);
 
   const chip = $("mapOnly");
   chip.hidden = !S.only;
@@ -1958,6 +1964,12 @@ function bind() {
     setMapOnly(it.dataset.bank, it.dataset.lat ? [+it.dataset.lat, +it.dataset.lng] : null);
   });
   $("mapOnlyClear").addEventListener("click", () => setMapOnly(null));
+  $("sideMore").addEventListener("click", () => {
+    S.sideAll = !S.sideAll;
+    $("sideList").classList.toggle("cut", !S.sideAll);
+    $("sideMore").textContent = S.sideAll ? L().sideLess : L().sideMore($("sideList").children.length);
+    if (!S.sideAll) $("sideList").scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+  });
   $("mapAtm").addEventListener("click", toggleAtms);
   $("mapWeekend").addEventListener("click", () => loadWeekend().catch(() => null).then(() => setWeekendOnly(!S.wkOnly)));
   $("wkMore").addEventListener("click", () => { S.wkAll = !S.wkAll; renderWeekend(); });
