@@ -166,6 +166,7 @@ const X = {
     updated: (d, t) => `${d}, ${t} holatiga`, rankBuy: (c, r, n) => `${X.uz.Cur[c]} sotib olish kursi bo‘yicha ${n} ta bank ichida ${r}-o‘rinda.`,
     bankSell: (c, b, total, gap, best) => `${X.uz.amount(c)} sotsangiz, ${b} ${total} so‘m beradi` + (gap ? ` — eng yaxshi kursdan (${best}) ${gap} so‘m kam.` : ` — bu bugungi eng yaxshi kurs.`),
     address: "Bosh ofis manzili", compare: "Barcha banklar bilan solishtirish", otherBanks: "Boshqa banklar",
+    more: "Batafsil ma’lumot",
     disclaimer: "Kurslar ma’lumot uchun berilgan va banklar hamda Markaziy bank e’lon qilgan ma’lumotlarga asoslanadi. Aniq kursni bankning o‘zidan tekshiring. Qulay Kurs biror bankka tegishli emas.",
     goldTitle: "Oltin (tilla) quymalar narxi bugun — Markaziy bank | Qulay Kurs", goldH1: "Markaziy bank oltin quymalari narxi",
     goldDesc: (g) => `Bugun 1 gramm oltin (tilla, 10 g quyma) — ${g.perGram} so‘m. 5, 10, 20, 50 va 100 grammlik quymalarning sotilish va qaytarib olinish narxlari.`,
@@ -191,6 +192,7 @@ const X = {
     updated: (d, t) => `на ${d}, ${t}`, rankBuy: (c, r, n) => `По курсу покупки ${X.ru.cur[c]} — ${r}-е место среди ${n} банков.`,
     bankSell: (c, b, total, gap, best) => `Если продать ${X.ru.amount(c)}, ${b} даст ${total} сум` + (gap ? ` — на ${gap} сум меньше, чем по лучшему курсу (${best}).` : ` — это лучший курс на сегодня.`),
     address: "Адрес головного офиса", compare: "Сравнить со всеми банками", otherBanks: "Другие банки",
+    more: "Подробнее",
     disclaimer: "Курсы приведены для справки и основаны на данных, опубликованных банками и Центральным банком. Точный курс уточняйте в банке. Qulay Kurs не связан ни с одним банком.",
     goldTitle: "Цены на золотые слитки сегодня — Центральный банк Узбекистана | Qulay Kurs", goldH1: "Цены на золотые слитки Центрального банка",
     goldDesc: (g) => `Сегодня 1 грамм золота (слиток 10 г) — ${g.perGram} сум. Цены продажи и обратного выкупа слитков 5, 10, 20, 50 и 100 граммов.`,
@@ -216,6 +218,7 @@ const X = {
     updated: (d, t) => `as of ${d}, ${t}`, rankBuy: (c, r, n) => `Ranked ${r} of ${n} banks by ${X.en.cur[c]} buying rate.`,
     bankSell: (c, b, total, gap, best) => `If you sell ${X.en.amount(c)}, ${b} gives you ${total} so‘m` + (gap ? ` — ${gap} so‘m less than the best rate (${best}).` : ` — the best rate today.`),
     address: "Head office address", compare: "Compare with all banks", otherBanks: "Other banks",
+    more: "More information",
     disclaimer: "Rates are for information only and come from data published by the banks and the Central Bank. Confirm the exact rate with the bank. Qulay Kurs is not affiliated with any bank.",
     goldTitle: "Gold bar prices today — Central Bank of Uzbekistan | Qulay Kurs", goldH1: "Central Bank gold bar prices",
     goldDesc: (g) => `Today 1 gram of gold (10 g bar) costs ${g.perGram} so‘m. Purchase and buy-back prices for 5, 10, 20, 50 and 100 gram bars.`,
@@ -756,12 +759,15 @@ function currencyPage(lang, cur) {
   html = cut(html, '<h1 id="tblTitle">', "</h1>", `<h1 id="tblTitle">${esc(t.title[cur])}</h1>`);
   html = cut(html, '<p class="muted" id="tblSub">', "</p>", `<p class="muted" id="tblSub">${esc(x.sub(s.count, at.time))}</p>`);
   html = cut(html, '<tbody id="tbody">', "</tbody>", `<tbody id="tbody">\n${rows}\n</tbody>`);
+  // One small fold holds the whole text block, so the app above stays the focus; the text stays in the HTML for search engines.
   html = cut(html, '<section class="wrap seo-copy"', "</section>", `<section class="wrap seo-copy" aria-labelledby="seo-title">
+  <details class="seo-more"><summary>${esc(x.more)}</summary>
   <details class="seo-fold seo-main"><summary><h2 id="seo-title">${esc(x.h2(cur, at.date))}</h2></summary>
   <p>${esc(x.lead(cur, s))}</p>
   ${faq.map(([q, a]) => `<h3>${esc(q)}</h3><p>${esc(a)}</p>`).join("\n  ")}
   </details>
   ${linkBlock(lang, s.byBuy.map((b) => b.bank), cur)}
+  </details>
 </section>`);
   if (isCyrillic(lang)) html = html.replace(FONT_LATIN, FONT_LATIN + "\n" + cyrillicFonts(lang));
   html = html.replace(/\?v=\w+/g, `?v=${VERSION}`).replace('<link rel="stylesheet" href="/style.css', '<link rel="stylesheet" href="/pages.css?v=' + VERSION + '">\n<link rel="stylesheet" href="/style.css');

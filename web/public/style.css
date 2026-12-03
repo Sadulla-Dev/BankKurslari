@@ -442,7 +442,7 @@ p { margin: 0; }
 .seo-copy p { margin: 8px 0 0; }
 .foot { border-top: 1px solid var(--line); }
 .foot-in { display: flex; gap: 8px 24px; flex-wrap: wrap; justify-content: space-between; padding-block: 20px; font-size: 13px; }
-body.v-map .foot { display: none; }
+body.v-map .foot, body.v-map .seo-copy { display: none; }
 
 /* ---------- sheet ---------- */
 .scrim { position: fixed; inset: 0; z-index: 1000; background: rgba(17, 18, 21, .4); opacity: 0; transition: opacity .25s; }
@@ -564,7 +564,9 @@ body.v-map .foot { display: none; }
   .tbl-foot { padding: 12px 16px; }
   .promo { padding: 18px; margin-bottom: 24px; }
   .promo .btn, .promo-btns { width: 100%; }
-  .mapv { grid-template-columns: minmax(0, 1fr); grid-template-rows: 58% 42%; height: calc(100dvh - var(--top-h) - 64px - env(safe-area-inset-bottom, 0px) - env(safe-area-inset-top, 0px)); }
+  /* Phones: the map on top, the bank list under it in the page's own scroll (no small inner scroll box). */
+  .mapv { grid-template-columns: minmax(0, 1fr); grid-template-rows: 56dvh auto; height: auto; }
+  .side-list { overflow: visible; flex: none; padding-bottom: 24px; }
   .map-main { grid-row: 1; }
   .map-side { grid-row: 2; border-right: 0; border-top: 1px solid var(--line); border-radius: 20px 20px 0 0; margin-top: -16px; position: relative; z-index: 6; box-shadow: 0 -8px 24px rgba(28, 29, 34, .08); }
   .map-card { display: none !important; }
