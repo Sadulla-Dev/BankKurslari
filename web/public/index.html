@@ -21,6 +21,7 @@
 <link rel="preconnect" href="https://api.qulaykurs.uz" crossorigin>
 <link rel="preload" href="/fonts/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
 <script>try{const t=localStorage.getItem("theme");document.documentElement.dataset.theme=t||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch{document.documentElement.dataset.theme="light"}</script>
+<script>/* Opened straight on the map: start its library, style and tile connection now, while app.js is still loading. Keep in step with MAPLIBRE and MAP_STYLES in app.js. */if(location.hash.indexOf("xarita")>0){try{var h=document.head,a=function(r,u,s,c){var e=document.createElement("link");e.rel=r;e.href=u;if(s)e.as=s;if(c)e.crossOrigin="";h.appendChild(e)};a("preconnect","https://tiles.openfreemap.org",0,1);a("preload","/vendor/maplibre-gl-4.7.1.js","script");a("preload","/vendor/maplibre-gl-4.7.1.css","style");a("preload","https://tiles.openfreemap.org/styles/"+(document.documentElement.dataset.theme==="dark"?"dark":"positron"),"fetch",1)}catch(e){}}</script>
 <link rel="stylesheet" href="/style.css?v=20261120b">
 <script type="application/ld+json">
 {

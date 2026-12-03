@@ -7,6 +7,8 @@ const TASHKENT = [41.3111, 69.2797]; // [lat, lng]
 const CURS = ["USD", "EUR", "RUB"];
 const MAX_MAP_CANDS = 5000; // hard cap on candidates before the project+cluster pass (linear, via a screen-space grid)
 const MAP_STYLES = { light: "https://tiles.openfreemap.org/styles/positron", dark: "https://tiles.openfreemap.org/styles/dark" };
+// Map tunables, all on by default. warm: get the map library ready before the Map tab is opened (warmMap).
+const MAP_TUNE = { warm: true };
 // Hamyon (#/hamyon, wallet.js) is built but not released yet: false hides its nav link and route and the Kurs nudge.
 // build.mjs has the same switch for the pre-rendered pages. The currency-to-currency entry under the converter stays.
 const WALLET_ON = false;
@@ -1054,20 +1056,59 @@ function addMousePanFallback(map) {
   window.addEventListener("pointercancel", end);
 }
 // MapLibre (about 800 KB) is fetched only when the map is first opened, so the rates page paints without it.
-const MAPLIBRE = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl";
+// It is served from this site (web/public/vendor, long-cached next to the page), not from a third-party CDN that
+// can be slow or blocked for some users; the CDN copy is only the fallback if the own file fails.
+const MAPLIBRE = "/vendor/maplibre-gl-4.7.1";
+const MAPLIBRE_CDN = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl";
 let mapLibrary = null;
 function loadMapLibrary() {
   if (window.maplibregl) return Promise.resolve();
   mapLibrary ||= new Promise((resolve, reject) => {
     const css = document.createElement("link");
     css.rel = "stylesheet"; css.href = `${MAPLIBRE}.css`;
+    css.onerror = () => { css.onerror = null; css.href = `${MAPLIBRE_CDN}.css`; };
     // Before the site's own stylesheets, as it was in the HTML, so their map overrides keep winning.
     document.head.insertBefore(css, document.querySelector('link[rel="stylesheet"]'));
-    const js = document.createElement("script");
-    js.src = `${MAPLIBRE}.js`; js.onload = resolve; js.onerror = () => { mapLibrary = null; reject(new Error("maplibre-gl.js")); };
-    document.head.append(js);
+    const add = (src, fallback) => {
+      const js = document.createElement("script");
+      js.src = src; js.onload = resolve;
+      js.onerror = () => { js.remove(); if (fallback) add(fallback); else { mapLibrary = null; reject(new Error("maplibre-gl.js")); } };
+      document.head.append(js);
+    };
+    add(`${MAPLIBRE}.js`, `${MAPLIBRE_CDN}.js`);
   });
   return mapLibrary;
+}
+/**
+ * Gets the map ready before it is opened, without running it: the connection to the tile host, and the library
+ * files in the browser's cache. `urgent` (a finger or mouse is on the Map tab) fetches them at once; otherwise they
+ * come at idle time, and only on a fast connection without Save-Data. Off with MAP_TUNE.warm = false.
+ */
+let mapWarmed = 0;
+function warmMap(urgent) {
+  if (!MAP_TUNE.warm || window.maplibregl || mapWarmed >= (urgent ? 2 : 1)) return;
+  const c = navigator.connection;
+  if (!urgent && (!c || c.saveData || c.effectiveType !== "4g")) return;
+  const first = !mapWarmed;
+  mapWarmed = urgent ? 2 : 1;
+  const link = (rel, href, as) => {
+    const l = document.createElement("link");
+    l.rel = rel; l.href = href;
+    if (as) l.as = as;
+    if (rel === "preconnect") l.crossOrigin = "";
+    document.head.append(l);
+  };
+  if (first) link("preconnect", new URL(MAP_STYLES.light).origin);
+  const how = urgent ? "preload" : "prefetch";
+  link(how, `${MAPLIBRE}.js`, "script");
+  link(how, `${MAPLIBRE}.css`, "style");
+}
+function bindMapWarmup() {
+  for (const a of document.querySelectorAll('a[data-view="map"]')) {
+    a.addEventListener("pointerenter", () => warmMap(true), { once: true, passive: true });
+    a.addEventListener("touchstart", () => warmMap(true), { once: true, passive: true });
+  }
+  if (S.view !== "map") (window.requestIdleCallback || ((f) => setTimeout(f, 3000)))(() => warmMap(false), { timeout: 5000 });
 }
 function ensureMap() {
   mapReady ||= new Promise((resolve) => {
@@ -2060,6 +2101,7 @@ async function init() {
   applyLang();
   applyTheme();
   route();
+  bindMapWarmup();
   if (store.get("loc") === "1" && navigator.permissions) {
     navigator.permissions.query({ name: "geolocation" }).then((p) => {
       if (p.state === "granted") locate().then(() => loadBranches()).then(() => { renderConv(); renderTable(); showUser(); }).catch(() => {});
