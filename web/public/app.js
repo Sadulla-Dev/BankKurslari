@@ -696,6 +696,10 @@ function renderTable() {
     </tr>`;
   };
   $("tbody").innerHTML = rows.map(bankRow).join("");
+  // Phones: the first SIDE_PREVIEW banks, then "All N banks" (style.css hides the rest). A search shows every match.
+  $("tbody").classList.toggle("all", !!S.tblAll || !!q);
+  $("tblMore").hidden = !!q || rows.length <= SIDE_PREVIEW;
+  $("tblMore").textContent = S.tblAll ? t.sideLess : t.sideMore(rows.length);
 }
 
 /* ---------- bank sheet ---------- */
@@ -1964,6 +1968,11 @@ function bind() {
     setMapOnly(it.dataset.bank, it.dataset.lat ? [+it.dataset.lat, +it.dataset.lng] : null);
   });
   $("mapOnlyClear").addEventListener("click", () => setMapOnly(null));
+  $("tblMore").addEventListener("click", () => {
+    S.tblAll = !S.tblAll;
+    renderTable();
+    if (!S.tblAll) $("tbody").closest(".card").scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+  });
   $("sideMore").addEventListener("click", () => {
     S.sideAll = !S.sideAll;
     $("sideList").classList.toggle("cut", !S.sideAll);

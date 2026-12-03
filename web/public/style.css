@@ -569,7 +569,7 @@ body.v-map .foot, body.v-map .seo-copy { display: none; }
   .mapv { grid-template-columns: minmax(0, 1fr); grid-template-rows: 56dvh auto; height: auto; }
   .side-list { overflow: visible; flex: none; padding-bottom: 4px; }
   /* First 10 banks only (the one picked on the map stays visible); #sideMore opens the rest. */
-  .side-list.cut .si:nth-child(n+11):not(.sel) { display: none; }
+  .side-list.cut .si:nth-child(n+11):not(.sel), #tbody:not(.all) tr:nth-child(n+11) { display: none; }
   .side-more:not([hidden]) { display: block; margin: 4px 16px 24px; width: calc(100% - 32px); min-height: 44px; border: 0; border-radius: 12px; background: var(--fill); color: var(--ink); font-size: 15px; font-weight: 600; }
   .map-main { grid-row: 1; }
   .map-side { grid-row: 2; border-right: 0; border-top: 1px solid var(--line); border-radius: 20px 20px 0 0; margin-top: -16px; position: relative; z-index: 6; box-shadow: 0 -8px 24px rgba(28, 29, 34, .08); }
