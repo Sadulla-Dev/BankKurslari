@@ -998,62 +998,49 @@ function refreshMapData() {
   loadBranches().then(renderMapWhenReady).catch(() => {});
 }
 function addMousePanFallback(map) {
+  // Some browsers swallow MapLibre's own drag (seen on a few mobile browsers). Then, and only then, pan by hand.
+  // MapLibre starts its drag after a few pixels and moves the map on the next animation frame, and a fast Windows
+  // mouse sends many moves before that frame: so the takeover waits for 24 px and 150 ms with the map still not
+  // moved and MapLibre's drag not active. In fallback the pan is applied once per frame, not once per event.
   const canvas = map.getCanvas();
-  let drag = null;
-  canvas.addEventListener("mousedown", (e) => {
-    if (e.button !== 0) return;
+  let drag = null, raf = 0;
+  const begin = (e) => {
     const c = map.getCenter();
-    drag = { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, lng: c.lng, lat: c.lat, fallback: false };
-  });
-  window.addEventListener("mousemove", (e) => {
+    drag = { pid: e.pointerId, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, t: performance.now(), lng: c.lng, lat: c.lat, fallback: false, dx: 0, dy: 0 };
+  };
+  const end = () => {
     if (!drag) return;
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    const c = map.getCenter();
-    const nativePanMoved = Math.abs(c.lng - drag.lng) > 1e-8 || Math.abs(c.lat - drag.lat) > 1e-8;
-    if (!drag.fallback && nativePanMoved) { drag = null; return; }
-    if (!drag.fallback && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 4) return;
-    if (!drag.fallback) { drag.fallback = true; map.dragPan.disable(); }
-    map.panBy([-dx, -dy], { duration: 0 });
-    drag.x = e.clientX; drag.y = e.clientY;
-  });
-  window.addEventListener("mouseup", () => {
-    if (!drag) return;
-    const usedFallback = drag.fallback;
+    if (drag.fallback) map.dragPan.enable();
     drag = null;
-    if (usedFallback) map.dragPan.enable();
-  });
-
-  // Some mobile browsers take over one-finger gestures even when MapLibre's
-  // touch handler is enabled. Keep pinch zoom native, and use panBy only when
-  // MapLibre did not move the map for a single-finger drag.
-  let touchDrag = null;
+    cancelAnimationFrame(raf); raf = 0;
+  };
   canvas.addEventListener("pointerdown", (e) => {
-    if (e.pointerType !== "touch") return;
-    if (!e.isPrimary) {
-      if (touchDrag?.fallback) map.dragPan.enable();
-      touchDrag = null;
-      return;
-    }
-    const c = map.getCenter();
-    touchDrag = { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, lng: c.lng, lat: c.lat, fallback: false };
+    if (e.pointerType === "mouse" ? e.button !== 0 : !e.isPrimary) { end(); return; } // a second finger: native pinch
+    begin(e);
   });
   window.addEventListener("pointermove", (e) => {
-    if (!touchDrag || e.pointerType !== "touch" || !e.isPrimary) return;
-    const dx = e.clientX - touchDrag.x, dy = e.clientY - touchDrag.y;
-    const c = map.getCenter();
-    const nativePanMoved = Math.abs(c.lng - touchDrag.lng) > 1e-8 || Math.abs(c.lat - touchDrag.lat) > 1e-8;
-    if (!touchDrag.fallback && nativePanMoved) { touchDrag = null; return; }
-    if (!touchDrag.fallback && Math.hypot(e.clientX - touchDrag.startX, e.clientY - touchDrag.startY) < 4) return;
-    if (!touchDrag.fallback) { touchDrag.fallback = true; map.dragPan.disable(); }
-    map.panBy([-dx, -dy], { duration: 0 });
-    touchDrag.x = e.clientX; touchDrag.y = e.clientY;
+    if (!drag || e.pointerId !== drag.pid) return;
+    if (!drag.fallback) {
+      const c = map.getCenter();
+      const nativeMoved = Math.abs(c.lng - drag.lng) > 1e-8 || Math.abs(c.lat - drag.lat) > 1e-8;
+      if (nativeMoved || map.dragPan.isActive()) { drag = null; return; } // MapLibre has it
+      if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 24 || performance.now() - drag.t < 150) return;
+      drag.fallback = true;
+      map.dragPan.disable();
+      drag.x = e.clientX; drag.y = e.clientY;
+      return;
+    }
+    drag.dx += e.clientX - drag.x; drag.dy += e.clientY - drag.y;
+    drag.x = e.clientX; drag.y = e.clientY;
+    raf ||= requestAnimationFrame(() => {
+      raf = 0;
+      if (!drag || (!drag.dx && !drag.dy)) return;
+      map.panBy([-drag.dx, -drag.dy], { duration: 0 });
+      drag.dx = drag.dy = 0;
+    });
   });
-  window.addEventListener("pointerup", (e) => {
-    if (e.pointerType !== "touch" || !touchDrag) return;
-    const usedFallback = touchDrag.fallback;
-    touchDrag = null;
-    if (usedFallback) map.dragPan.enable();
-  });
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
 }
 // MapLibre (about 800 KB) is fetched only when the map is first opened, so the rates page paints without it.
 const MAPLIBRE = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl";
@@ -1077,7 +1064,10 @@ function ensureMap() {
       const c = S.user || TASHKENT;
       const map = new maplibregl.Map({
         container: "mapgl", style: MAP_STYLES[S.dark ? "dark" : "light"], center: [c[1], c[0]], zoom: S.user ? 14 : 12.6,
-        attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false
+        attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false,
+        // Weak laptop GPUs (Windows at 150-200 % scaling) drew 3-4x the pixels: two device pixels per CSS pixel
+        // is already sharp. One world, no copies to the sides; labels appear at once instead of fading in.
+        pixelRatio: Math.min(window.devicePixelRatio || 1, 2), renderWorldCopies: false, fadeDuration: 0
       });
       map.dragPan.enable();
       map.touchZoomRotate.enable();
@@ -1091,6 +1081,11 @@ function ensureMap() {
       // render rebuilds up to 150 DOM markers — running that for every tick in a fast scroll backs up
       // the main thread into a visible freeze. Only the last moveend in a burst actually renders.
       let moveendTimer = null;
+      // While the map moves, the pills drop their blurred shadow and hover animation (style.css): 150 moving
+      // shadows are what a weak GPU feels during a zoom or pan.
+      const box = map.getContainer();
+      map.on("movestart", () => box.classList.add("moving"));
+      map.on("moveend", () => box.classList.remove("moving"));
       map.on("moveend", () => {
         clearTimeout(moveendTimer);
         moveendTimer = setTimeout(renderMap, 80);

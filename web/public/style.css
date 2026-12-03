@@ -357,6 +357,8 @@ p { margin: 0; }
 .pill.multi { padding-right: 8px; box-shadow: 0 2px 10px rgba(0, 0, 0, .16), 3px -3px 0 -1px var(--card), 3px -3px 0 0 var(--line); }
 .pill.best.multi { box-shadow: 0 2px 10px rgba(0, 0, 0, .16), 3px -3px 0 -1px var(--accent-deep); }
 .pill .cnt { font-style: normal; font-weight: 700; font-size: 11px; line-height: 18px; min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--fill); color: var(--ink-2); text-align: center; align-self: center; }
+#mapgl.moving .pill, #mapgl.moving .pill.multi { box-shadow: none; transition: none; }
+#mapgl.moving .pill.hl { box-shadow: 0 0 0 3px var(--accent); }
 .pill.best .cnt { background: rgba(255, 255, 255, .22); color: #fff; }
 .cp-pop .maplibregl-popup-content { padding: 0; border-radius: 16px; background: var(--card); color: var(--ink); box-shadow: var(--shadow-lg); overflow: hidden; }
 .cp-pop .maplibregl-popup-tip { border-top-color: var(--card); border-bottom-color: var(--card); }
