@@ -239,6 +239,14 @@ test("Orient Finans, Hayot, Universal, Apex: the other ways banks write it", () 
     ["Офис продаж \"MEGA\"", "г. Ташкент, ул. Янгишахар, 2B", { Sa: "10:00–22:00", Su: "10:00–22:00" }],
     ["Офис продаж \"YUNUSABAD GALLERY\"", "г. Ташкент, Юнусабадский район, 4-квартал, дом 84", { Sa: "10:00–23:00", Su: "10:00–23:00" }],
   ]);
+  // Asia Alliance Bank: "Name, address" on one line, the hours in the sentence above.
+  assert.deepEqual(brief(proseEntries([
+    "· «Taraqqiyot» Bank xizmatlari markazi, Toshkent shahar, Mirobod tumani, Islom Karimov ko‘chasi, 17 uy",
+    "· «Oltintepa» Bank xizmatlari markazi, Toshkent shahar, Yashnobod tumani, Oltintepa ko‘chasi, 39 uy",
+  ], ctx(["Sa"], "09:00–17:00"))), [
+    ["«Taraqqiyot» Bank xizmatlari markazi", "Toshkent shahar, Mirobod tumani, Islom Karimov ko‘chasi, 17 uy", { Sa: "09:00–17:00" }],
+    ["«Oltintepa» Bank xizmatlari markazi", "Toshkent shahar, Yashnobod tumani, Oltintepa ko‘chasi, 39 uy", { Sa: "09:00–17:00" }],
+  ]);
   // Poytaxt: one office named in a sentence.
   assert.deepEqual(brief(proseEntries(["Hurmatli mijozlar, 21-noyabr kuni Mirobod bank xizmatlari markazi siz uchun faoliyat yuritadi.", "Sizni 09:00 dan 17:00 gacha kutamiz."], ctx(["Sa"], "09:00–17:00"))), [
     ["Mirobod bank xizmatlari markazi", "", { Sa: "09:00–17:00" }],

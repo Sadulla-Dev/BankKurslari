@@ -14,17 +14,23 @@ import { readFile, writeFile } from "node:fs/promises";
 const REMIND_MS = 12 * 60 * 60 * 1000;
 const MAX_LEN = 3800; // Telegram allows 4096 characters per message
 
+/**
+ * A weekend list is named differently from one list to the next ("APEX BANK", "Apex bank"; "Kapitalbank",
+ * "Kapital bank"), so its key keeps only the bank: the same problem with a new month's list is not "new" and "fixed".
+ */
+const sameKey = (key) => (key.startsWith("weekend:") ? "weekend:" + key.slice(8).toLowerCase().replace(/bank|[^a-z0-9а-яё]/g, "") : key);
+
 export function createAlerts() {
   const issues = new Map(); // key -> text
   return {
     /** Records a problem. Same key on every run = same problem (used to tell new, ongoing and resolved apart). */
     add(key, text, { remind = true } = {}) {
-      issues.set(key, { text, remind });
+      issues.set(sameKey(key), { text, remind });
       console.error(`ALERT ${key}: ${text}`);
     },
     /** Drops a problem recorded earlier in this run (e.g. a currency the fallback source has filled after all). */
     remove(key) {
-      issues.delete(key);
+      issues.delete(sameKey(key));
     },
     issues
   };
@@ -62,7 +68,8 @@ export async function sendToOwner(text) {
  */
 export async function flushAlerts(alerts, statePath, { now = Date.now(), runUrl = "" } = {}) {
   try {
-    const prev = await readState(statePath);
+    const prev = {};
+    for (const [key, was] of Object.entries(await readState(statePath))) prev[sameKey(key)] ??= was; // keys saved before sameKey
     const next = {};
     const opened = [];
     const ongoing = [];

@@ -90,6 +90,31 @@ export function download(url, { timeout = 25000, redirects = 5 } = {}) {
   });
 }
 
+/**
+ * download(), and when that fails, once more through the API Worker's /_fetch route from Cloudflare's addresses (as
+ * bankSites.js does for rates): some bank sites time out or answer 403 to GitHub's servers. Needs FETCH_KEY.
+ */
+const RELAY = (process.env.FETCH_RELAY || "https://api.qulaykurs.uz/_fetch").replace(/\/$/, "");
+export async function fetchDoc(url, opts = {}) {
+  try {
+    return await download(url, opts);
+  } catch (error) {
+    if (!process.env.FETCH_KEY) throw error;
+    try {
+      const res = await fetch(`${RELAY}?url=${encodeURIComponent(url)}`, {
+        headers: { "x-fetch-key": process.env.FETCH_KEY, accept: "text/html,application/json,application/pdf,*/*;q=0.8" },
+        signal: AbortSignal.timeout(40000)
+      });
+      if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > MAX_BYTES) throw new Error("too large");
+      return { buf, type: res.headers.get("content-type") || "", url };
+    } catch (again) {
+      throw new Error(`${error.message}; via Cloudflare: ${again.message}`);
+    }
+  }
+}
+
 /** What a downloaded document is, by its bytes first (servers mislabel files). */
 export function kindOf({ buf, type, url }) {
   if (buf.subarray(0, 5).toString("latin1") === "%PDF-") return "pdf";
@@ -546,6 +571,9 @@ export function proseEntries(lines, ctx) {
     if (hay && isAddress(hay[2])) { push(hay[1], hay[2], "", raw); continue; }
     const par = trailingParens(s);
     if (par && isAddress(par.inside) && par.before.trim().length >= 2 && par.before.length < 150) { push(par.before, par.inside, par.after, raw); continue; }
+    // "«Taraqqiyot» Bank xizmatlari markazi, Toshkent shahar, Mirobod tumani, ..." (Asia Alliance Bank): name, then address.
+    const comma = /^(.{2,80}?),\s*(.+)$/.exec(s);
+    if (comma && isOffice(comma[1]) && !isAddress(comma[1]) && isAddress(comma[2])) { push(comma[1], comma[2], "", raw); continue; }
     const dash = /^(.{2,80}?)\s+[—–-]\s+(.*)$/.exec(s);
     if (dash && isOffice(dash[1]) && (hoursIn(dash[2]) || datesIn(dash[2], days[0]).size)) { push(dash[1], "", dash[2], raw); continue; }
     // A desk named by where it is, with its own hours: "Samarqand shahri aeroportidagi chakana amaliyotlar kassasi
@@ -721,7 +749,7 @@ export function htmlEntries(html, url, days, conf = {}) {
 /* ---------- one bank ---------- */
 
 /** The bank's list for this weekend. Never throws: problems become a status. */
-export async function readBankList({ name, url }, days, { get = download } = {}) {
+export async function readBankList({ name, url }, days, { get = fetchDoc } = {}) {
   const conf = bankConf(url);
   const result = { name, url, bank: conf.bank || name, status: "none", entries: [], read: [] };
   if (conf.regular) return { ...result, status: "regular" };
