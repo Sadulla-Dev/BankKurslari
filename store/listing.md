@@ -188,3 +188,35 @@ the user, purpose Analytics; problem reports / feedback → "Messages: Other in-
 
 Upload: `androidApp/build/outputs/bundle/release/androidApp-release.aab` (./gradlew :androidApp:bundleRelease).
 Data safety: no change from 1.2 (the weekend list is public data the app downloads; nothing new is collected).
+
+## Release notes v1.4 (versionCode 6)
+- uz:
+```
+• Xaritada bankomatlar: bir joydagi bankomatlar bitta belgida, sonini ko‘rsatadi
+• Bankomat haqida: manzil, ish vaqti, qabul qiladigan kartalar va xizmatlar
+• Har bir bank bankomatida kartani naqd pul bilan to‘ldirish komissiyasi
+• Dam olish kunlari kartasi doim ko‘rinadi, bosilsa xarita ochiladi
+• Xarita silliqroq yaqinlashadi va suriladi
+• Kunlik kurs xabari soat 9:30 dan keyin keladi
+```
+- ru:
+```
+• Банкоматы на карте: банкоматы в одном месте — одной меткой с их числом
+• О банкомате: адрес, часы работы, принимаемые карты и услуги
+• Комиссия за пополнение карты наличными в банкоматах каждого банка
+• Карточка выходных дней видна всегда, нажатие открывает карту
+• Карта плавнее приближается и двигается
+• Ежедневная сводка курсов приходит после 9:30
+```
+- en:
+```
+• ATMs on the map: ATMs at one spot share one pin showing how many
+• ATM details: address, hours, accepted cards and services
+• Each bank's fee for topping up a card with cash at its ATMs
+• The weekend card is always shown; tapping it opens the map
+• Smoother map zoom and pan
+• The daily rate summary arrives after 9:30
+```
+
+Upload: `androidApp/build/outputs/bundle/release/androidApp-release.aab` (./gradlew :androidApp:bundleRelease).
+Data safety: no change from 1.2 (PostHog events now also carry bank, currency and amount: still "App interactions", not linked to the user).
